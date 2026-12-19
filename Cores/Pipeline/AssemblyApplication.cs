@@ -223,7 +223,7 @@ namespace Tsugiki.Cores.Pipeline
             l_kmerインデックス.V_解放_控え();
             Logger.V_出力_タイムスタンプ();
             Logger.V_出力(メッセージID.Unitig構築開始);
-            var l_unitig群 = UnitigBuilder.Get_unitig群(l_kmerインデックス);
+            var l_unitig群 = TipClipper.Get_先端を刈ったunitig群(l_kmerインデックス);
             List<形を決めた配列> l_配列群;
             using (new StageTimer("topology"))
             {

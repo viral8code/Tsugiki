@@ -68,12 +68,14 @@ namespace Tsugiki.Cores.UnitigBuilding
             var l_k長 = p_kmerインデックス.A_k長;
             List<形を決めた配列> l_結果 = [];
             List<string> l_環の本体群 = [];
+            List<bool> l_継ぎ目に枝 = [];
             foreach (var l_unitig in p_unitig群)
             {
-                if (Is環に閉じる(l_unitig, l_k長) && Is継ぎ目が一本道(l_unitig, p_kmerインデックス))
+                if (Is環に閉じる(l_unitig, l_k長) && Get_継ぎ目の様子(l_unitig, p_kmerインデックス) is { } l_Is枝あり)
                 {
                     var l_回転済み = UnitigBuilder.Get_正規回転(l_unitig, l_k長);
                     l_環の本体群.Add(l_回転済み[..(l_回転済み.Length - (l_k長 - 1))]);
+                    l_継ぎ目に枝.Add(l_Is枝あり);
                 }
                 else
                 {
@@ -87,7 +89,9 @@ namespace Tsugiki.Cores.UnitigBuilding
                 var (l_順鎖の始まり, l_逆鎖の始まり) = Get_リードの始まり(l_環の本体群, l_錨の長さ, p_ファイル群.Select(static x => x.A_パス));
                 for (var l_番号 = 0; l_番号 < l_環の本体群.Count; l_番号++)
                 {
-                    l_結果.Add(Get_形を決めた環(l_環の本体群[l_番号], l_順鎖の始まり[l_番号], l_逆鎖の始まり[l_番号]));
+                    var l_形 = Get_形を決めた環(l_環の本体群[l_番号], l_順鎖の始まり[l_番号], l_逆鎖の始まり[l_番号]);
+                    Logger.V_出力_そのまま(FormattableString.Invariant($"[Debug] 環 {l_環の本体群[l_番号].Length} bp の積み上がり: 順鎖 {Get_積み上がりの内訳(l_順鎖の始まり[l_番号])}、逆鎖 {Get_積み上がりの内訳(l_逆鎖の始まり[l_番号])}、継ぎ目の枝 {(l_継ぎ目に枝[l_番号] ? "あり" : "なし")}"));
+                    l_結果.Add(l_継ぎ目に枝[l_番号] && l_形.A_形 == 配列の形.環状 ? new 形を決めた配列(l_形.A_配列, 配列の形.保留, A_Is継ぎ目に枝: true) : l_形);
                 }
 
                 var l_環状の数 = l_結果.Count(static x => x.A_形 == 配列の形.環状);
@@ -109,7 +113,7 @@ namespace Tsugiki.Cores.UnitigBuilding
                         Logger.V_出力(メッセージID.末端で切った, l_番号 + 1);
                         break;
                     case 配列の形.保留:
-                        Logger.V_出力(メッセージID.環の判定保留, l_番号 + 1);
+                        Logger.V_出力(l_結果[l_番号].A_Is継ぎ目に枝 ? メッセージID.継ぎ目に枝があり保留 : メッセージID.環の判定保留, l_番号 + 1);
                         break;
                     default:
                         break;
@@ -200,17 +204,69 @@ namespace Tsugiki.Cores.UnitigBuilding
         #region 内部メソッド
 
         /// <summary>
-        /// 環の継ぎ目 (先頭の k-mer へ戻るところ) が分岐していないか
+        /// 環の継ぎ目 (先頭の k-mer へ戻るところ) が分岐しているかを調べる (短い行き止まりの枝は分岐とみなさない)
         /// </summary>
+        /// <remarks>
+        /// 線状のゲノムの端の近くには、折り返しの断片のように本道と配列の違う短い枝が残ることがあり、枝刈りでは消えない。
+        /// 行き止まりの枝は別の場所へ続かないので、形の判定を止める理由にはならない (形を決めるだけで、何も繋がない)。
+        /// ただし分子の端の名残かもしれないので、端の積み上がりがないときに環状とは決めない。
+        /// 長い枝や合流する枝は反復を通る道かもしれないので、そのときは判定しない。
+        /// </remarks>
         /// <param name="p_unitig">環に閉じる unitig</param>
         /// <param name="p_kmerインデックス">組み上げに使った索引</param>
-        /// <returns>先頭の k-mer の入次数と末尾の k-mer の出次数がどちらも 1 なら真</returns>
-        private static bool Is継ぎ目が一本道(string p_unitig, TrustedKmerIndex p_kmerインデックス)
+        /// <returns>環の道のほかに道がなければ false、ほかは短い行き止まりだけなら true、それ以外の分岐があれば null</returns>
+        private static bool? Get_継ぎ目の様子(string p_unitig, TrustedKmerIndex p_kmerインデックス)
         {
             var l_k長 = p_kmerインデックス.A_k長;
             var l_先頭 = Util.V_変換_塩基列(p_unitig[..l_k長]);
             var l_末尾 = Util.V_変換_塩基列(p_unitig[^l_k長..]);
-            return p_kmerインデックス.Get_入次数(l_先頭) == 1 && p_kmerインデックス.Get_出次数(l_末尾) == 1;
+            var l_候補 = new byte[l_k長];
+            var l_Is枝あり = false;
+            for (var l_塩基 = Consts.塩基ID.A; l_塩基 <= Consts.塩基ID.T; l_塩基++)
+            {
+                l_候補[0] = l_塩基;
+                l_先頭.AsSpan(0, l_k長 - 1).CopyTo(l_候補.AsSpan(1));
+                if (p_kmerインデックス.Haskmer(l_候補) && !l_候補.AsSpan().SequenceEqual(l_末尾))
+                {
+                    if (!TipClipper.Is短い行き止まり(p_kmerインデックス, Util.V_逆相補(l_候補.AsSpan()).ToArray()))
+                    {
+                        return null;
+                    }
+
+                    l_Is枝あり = true;
+                }
+
+                l_末尾.AsSpan(1).CopyTo(l_候補);
+                l_候補[^1] = l_塩基;
+                if (p_kmerインデックス.Haskmer(l_候補) && !l_候補.AsSpan().SequenceEqual(l_先頭))
+                {
+                    if (!TipClipper.Is短い行き止まり(p_kmerインデックス, l_候補))
+                    {
+                        return null;
+                    }
+
+                    l_Is枝あり = true;
+                }
+            }
+
+            return l_Is枝あり;
+        }
+
+        /// <summary>
+        /// 積み上がりの判定に使う数 (最大、平均、2 番目) を書き出し用の文にする (しきい値との余裕を確かめるため)
+        /// </summary>
+        /// <param name="p_始まりの数">位置ごとのリードの 5' 端の数</param>
+        /// <returns>内訳の文</returns>
+        private static string Get_積み上がりの内訳(long[] p_始まりの数)
+        {
+            if (p_始まりの数.Length == 0)
+            {
+                return "-";
+            }
+
+            var l_並べた = p_始まりの数.OrderDescending().ToArray();
+            var l_2番目 = l_並べた.Length > 1 ? l_並べた[1] : 0L;
+            return FormattableString.Invariant($"最大 {l_並べた[0]} (位置 {Array.IndexOf(p_始まりの数, l_並べた[0])})、平均 {p_始まりの数.Average():F2}、2 番目 {l_2番目}");
         }
 
         /// <summary>

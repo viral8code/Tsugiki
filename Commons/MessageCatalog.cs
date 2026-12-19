@@ -84,6 +84,8 @@ namespace Tsugiki.Commons
             [メッセージID.末端反復と判定] = "[Info] Contig {0} closes into a circle, but read starts pile up at both ends of a {1} bp stretch; written as a linear genome with a {1} bp direct terminal repeat",
             [メッセージID.末端で切った] = "[Info] Contig {0} closes into a circle, but read starts pile up at one point from both sides; written as a linear genome cut there",
             [メッセージID.環の判定保留] = "[Info] Contig {0} closes into a circle, but the pile-ups of read starts do not fit a terminal repeat; written as one turn without calling it circular",
+            [メッセージID.先端を刈った] = "[Info] Clipped {0} short dead-end branch(es) left by read errors in {1} round(s); kept {2} that differ from the main path in sequence",
+            [メッセージID.継ぎ目に枝があり保留] = "[Info] Contig {0} closes into a circle, but a short dead-end branch hangs at the seam and read starts do not pile up at fixed ends (the library may not keep molecule ends); written as one turn without calling it circular",
             [メッセージID.ヘルプ_ログ水準] = "Console log verbosity level (default: {0}); full log is always saved to {1} in temp directory",
         };
 
@@ -162,6 +164,8 @@ namespace Tsugiki.Commons
             [メッセージID.末端反復と判定] = "[Info] contig {0} は環に閉じるが、{1} bp の区間の両端にリードの始まりが積み上がるため、{1} bp の末端反復を持つ線状ゲノムとして書き出した",
             [メッセージID.末端で切った] = "[Info] contig {0} は環に閉じるが、一点の両側からリードの始まりが積み上がるため、そこで切った線状ゲノムとして書き出した",
             [メッセージID.環の判定保留] = "[Info] contig {0} は環に閉じるが、リードの始まりの積み上がりが末端反復の形に合わないため、環状とは書かずに 1 周ぶんを書き出した",
+            [メッセージID.先端を刈った] = "[Info] 読み誤りが作る短い行き止まりの枝を {0} 本刈った ({1} 回)。配列が本道と違うため残した枝: {2} 本",
+            [メッセージID.継ぎ目に枝があり保留] = "[Info] contig {0} は環に閉じるが、継ぎ目に短い行き止まりの枝があり、決まった端へのリードの始まりの積み上がりもない (分子の端が残らない作り方のライブラリかもしれない) ため、環状とは書かずに 1 周ぶんを書き出した",
             [メッセージID.ヘルプ_ログ水準] = "コンソールへのログ出力詳細度 (デフォルト: {0})。一時ディレクトリの {1} には常時全ログを保存",
         };
 
@@ -240,6 +244,8 @@ namespace Tsugiki.Commons
             [メッセージID.末端反復と判定] = "[Info] contig {0} 虽闭合成环，但 read 起点堆积在一段 {1} bp 区间的两端；已按带 {1} bp 末端正向重复的线状基因组输出",
             [メッセージID.末端で切った] = "[Info] contig {0} 虽闭合成环，但 read 起点从两侧堆积于同一点；已在该处切开，按线状基因组输出",
             [メッセージID.環の判定保留] = "[Info] contig {0} 虽闭合成环，但 read 起点的堆积不符合末端重复的形态；不标为环状，仅输出一周",
+            [メッセージID.先端を刈った] = "[Info] 已剪除读取错误产生的短末端分支 {0} 条 (共 {1} 轮)；因序列与主路径不同而保留 {2} 条",
+            [メッセージID.継ぎ目に枝があり保留] = "[Info] contig {0} 虽闭合成环，但接缝处挂有短的末端分支，且 read 起点未在固定末端堆积 (文库可能未保留分子末端)；不标为环状，仅输出一周",
             [メッセージID.ヘルプ_ログ水準] = "控制台日志详细程度 (默认：{0})；临时目录中的 {1} 始终保留完整日志",
         };
 

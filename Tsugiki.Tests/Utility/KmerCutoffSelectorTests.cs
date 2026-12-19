@@ -162,6 +162,24 @@ namespace Tsugiki.Tests.Utility
         }
 
         /// <summary>
+        /// 谷へ引き上げるときは、単一コピーの山の 1/4 で止め、モデルのカットオフより下げない
+        /// </summary>
+        /// <param name="p_モデルのカットオフ"></param>
+        /// <param name="p_谷"></param>
+        /// <param name="p_山"></param>
+        /// <param name="p_期待"></param>
+        [Theory]
+        [InlineData(15UL, 35UL, 74UL, 18UL)]
+        [InlineData(6UL, 44UL, 101UL, 25UL)]
+        [InlineData(10UL, 22UL, 400UL, 22UL)]
+        [InlineData(10UL, 30UL, 20UL, 10UL)]
+        [InlineData(10UL, 20UL, 40UL, 10UL)]
+        public void V_谷への引き上げは山の4分の1で止める(ulong p_モデルのカットオフ, ulong p_谷, ulong p_山, ulong p_期待)
+        {
+            Assert.Equal(p_期待, KmerCutoffSelector.Get_谷で補正したカットオフ(p_モデルのカットオフ, p_谷, p_山));
+        }
+
+        /// <summary>
         /// 谷が求められなければモデルのカットオフを残す
         /// </summary>
         [Fact]

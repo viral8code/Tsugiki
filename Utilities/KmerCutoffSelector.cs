@@ -21,6 +21,11 @@ namespace Tsugiki.Utilities
         private const ulong C_谷を採る倍率 = 2UL;
 
         /// <summary>
+        /// 谷へ引き上げるときの上限を、単一コピーの山の出現回数のこの分の 1 にする
+        /// </summary>
+        public const ulong C_引き上げの上限の分母 = 4UL;
+
+        /// <summary>
         /// 1 回しか出ない k-mer の種類数が推定ゲノムサイズのこの割合 (%) 未満なら、切り分ける誤りの群れがないとみなす
         /// </summary>
         public const int C_誤りの群れとみなす割合 = 5;
@@ -52,14 +57,26 @@ namespace Tsugiki.Utilities
         }
 
         /// <summary>
-        /// 混合モデルのカットオフを、スペクトルの谷と明確に食い違うときだけ谷へ引き上げる
+        /// 混合モデルのカットオフを、スペクトルの谷と明確に食い違うときだけ谷へ引き上げる (山の出現回数の 1/4 を超えては上げない)
         /// </summary>
+        /// <remarks>
+        /// 谷は全体の形から決まるので、深さにむらのあるゲノムでは、浅い所の本物の k-mer まで谷より下に入る。
+        /// ウイルスの実データ (T4、深さの過分散が大きい) では谷が山の半分近くに来て、本物の k-mer が落ちて unitig が切れた。
+        /// 読み誤りの短い枝は枝刈りで消えるので、引き上げは山の 1/4 で止める。
+        /// </remarks>
         /// <param name="p_モデルのカットオフ"></param>
         /// <param name="p_谷">スペクトルの谷、求められなければ null</param>
+        /// <param name="p_山">単一コピーの山の出現回数、求められなければ null (上限を設けない)</param>
         /// <returns>採用するカットオフ</returns>
-        public static ulong Get_谷で補正したカットオフ(ulong p_モデルのカットオフ, ulong? p_谷)
+        public static ulong Get_谷で補正したカットオフ(ulong p_モデルのカットオフ, ulong? p_谷, ulong? p_山 = null)
         {
-            return p_谷 is { } l_谷 && l_谷 > p_モデルのカットオフ * C_谷を採る倍率 ? l_谷 : p_モデルのカットオフ;
+            if (p_谷 is not { } l_谷 || l_谷 <= p_モデルのカットオフ * C_谷を採る倍率)
+            {
+                return p_モデルのカットオフ;
+            }
+
+            var l_上限 = p_山 is { } l_山 ? l_山 / C_引き上げの上限の分母 : ulong.MaxValue;
+            return Math.Max(p_モデルのカットオフ, Math.Min(l_谷, l_上限));
         }
 
         /// <summary>
@@ -79,8 +96,8 @@ namespace Tsugiki.Utilities
             if (KmerSpectrumMixtureModel.Get_解析結果(l_ヒストグラム) is { } l_混合モデル)
             {
                 ConfigurationManager.A_スペクトルモデル = l_混合モデル;
-                var l_谷 = KmerHistogram.Get_解析結果(l_ヒストグラム)?.A_谷;
-                var l_谷で補正 = Get_谷で補正したカットオフ(l_混合モデル.A_カットオフ, l_谷);
+                var l_スペクトル = KmerHistogram.Get_解析結果(l_ヒストグラム);
+                var l_谷で補正 = Get_谷で補正したカットオフ(l_混合モデル.A_カットオフ, l_スペクトル?.A_谷, l_スペクトル?.A_ピーク出現回数);
                 var l_カットオフ = Get_誤りの群れがないときのカットオフ(l_ヒストグラム, l_谷で補正);
                 if (l_カットオフ != p_引数.A_kmerカットオフ)
                 {
@@ -95,7 +112,7 @@ namespace Tsugiki.Utilities
                 }
                 else if (l_カットオフ != l_混合モデル.A_カットオフ)
                 {
-                    Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] k-mer cutoff raised from {l_混合モデル.A_カットオフ} to the spectrum valley {l_カットオフ} (the mixture model cut far below the valley)"));
+                    Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] k-mer cutoff raised from {l_混合モデル.A_カットオフ} toward the spectrum valley: {l_カットオフ} (the mixture model cut far below the valley; the raise stops at a quarter of the single-copy peak)"));
                 }
 
                 return;
