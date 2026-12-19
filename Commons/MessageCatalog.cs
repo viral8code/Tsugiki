@@ -1,0 +1,278 @@
+﻿using Tsugiki.Models.Foundation;
+
+namespace Tsugiki.Commons
+{
+    /// <summary>
+    /// 言語ごとの文言表
+    /// </summary>
+    internal static class MessageCatalog
+    {
+        #region 定数
+
+        /// <summary>
+        /// 英語
+        /// </summary>
+        private static readonly Dictionary<メッセージID, string> C_辞書_英語 = new()
+        {
+            [メッセージID.Unitigを書き出した] = "[Info] Wrote {0} unitig(s) to {1}",
+            [メッセージID.kmerインデックス構築開始] = "Building k-mer index",
+            [メッセージID.kmerカットオフ適用] = "Applying k-mer cutoff",
+            [メッセージID.Unitig構築開始] = "Constructing unitigs",
+            [メッセージID.リード読込完了] = "Loaded {0} reads from {1}",
+            [メッセージID.リード2の読込開始] = "Loading reverse reads file",
+            [メッセージID.例外を無視_見出し] = "[Warning] The following exception will be ignored:",
+            [メッセージID.例外を無視_メソッド] = "          Method: {0}",
+            [メッセージID.停止_見出し] = "[Error] Execution stopped:",
+            [メッセージID.停止_メソッド] = "        Method: {0}",
+            [メッセージID.タイムスタンプ] = "[Log] {0:yyyy/MM/dd HH:mm:ss}",
+            [メッセージID.Phred_明示指定と不一致] = "[Warning] Quality scores appear to be Phred{0}, but -p {1} was specified; honoring explicit setting (re-run with -p {2} if data is indeed Phred{3})",
+            [メッセージID.Phred_自動判定] = "[Info] Auto-detected Phred offset as {0} from quality scores (observed ASCII range [{1}, {2}]); pass -p to override",
+            [メッセージID.Phred_検査の警告] = "[Warning] Phred encoding check for {0}: {1}",
+            [メッセージID.kmerカットオフ_混合モデル] = "[Info] Auto-selected k-mer cutoff as {0} via 2-component mixture model (single-copy mean {1:0.#}, trust limit {2}, dispersion {3:0.##}, {4} EM iterations); pass -kc to override",
+            [メッセージID.kmerカットオフ_谷が不明] = "[Info] Could not identify distinct histogram valley; keeping -kc {0}",
+            [メッセージID.kmerカットオフ_スペクトル] = "[Info] Auto-selected k-mer cutoff as {0} from k-mer spectrum; pass -kc to override",
+            [メッセージID.kmerヒストグラム] = "[Info] k-mer count histogram (count: distinct kmers): {0}",
+            [メッセージID.スペクトルの谷が不明] = "[Info] Could not identify distinct histogram valley (spectrum may lack bimodal distribution)",
+            [メッセージID.スペクトルの谷とピーク] = "[Info] k-mer spectrum: valley at count {0} ({1} distinct kmers), single-copy peak at count {2} ({3} distinct kmers)",
+            [メッセージID.ゲノムサイズとカバレッジの推定] = "[Info] Estimated genome size: {0:N0} bp, estimated coverage: {1}",
+            [メッセージID.k自動選択_リード長不明] = "[Info] Could not sample read length; keeping -k {0}",
+            [メッセージID.k自動選択_リード長が短い] = "[Info] Observed read length ({0} bp) is too short for automatic k selection; keeping -k {1}",
+            [メッセージID.k自動選択] = "[Info] Auto-selected k={0} based on observed read length ({1} bp); pass -k to override",
+            [メッセージID.開始kmerの探索] = "[Debug] Searching for initial k-mer",
+            [メッセージID.リード長の観測値] = "[Info] Observed read length (sampled median): {0} bp",
+            [メッセージID.一時ディレクトリが既にある] = "Directory {0} already exists",
+            [メッセージID.パスの確認] = "Please verify specified path",
+            [メッセージID.開発中] = "Under development",
+            [メッセージID.リード読込の進捗] = "[Debug] Loaded {0} reads",
+            [メッセージID.リード1の読込開始] = "Loading forward reads file",
+            [メッセージID.単一リードの読込開始] = "Loading reads file",
+            [メッセージID.Phred_ファイル間で不一致] = "[Warning] Discrepancy in Phred offset inference between read files (read1 -> {0}, read2 -> {1}); retaining -p {2}",
+            [メッセージID.Phred_未確定] = "undetermined",
+            [メッセージID.kmer種類数] = "[Debug] Distinct k-mers: {0}",
+            [メッセージID.採用kmer数] = "[Debug] Retained k-mers: {0}",
+            [メッセージID.門で落としたkmer数] = "[Debug] Singleton gate: {0} slots, {1} k-mers seen only once were not counted",
+            [メッセージID.概要_説明] = "Tsugiki is a short-read genome assembler for viruses",
+            [メッセージID.概要_バージョン] = "Version: {0}",
+            [メッセージID.ヘルプ_使い方] = "Usage: tsugiki {0} <path> [{1} <path>] [options]",
+            [メッセージID.ヘルプ節_入力] = "# Input",
+            [メッセージID.ヘルプ節_kmerと品質] = "# k-mer / Quality",
+            [メッセージID.ヘルプ節_出力とその他] = "# Output / Misc",
+            [メッセージID.ヘルプ_リード1] = "Forward fastq(.gz) path (required; also used for single-end reads). Comma-separate to give several libraries",
+            [メッセージID.ヘルプ_リード2] = "Reverse fastq(.gz) path. Comma-separate in the same order as -1",
+            [メッセージID.ヘルプ_シングル] = "Single-end fastq(.gz) path. Comma-separate to give several libraries; they are added to the -1/-2 libraries",
+            [メッセージID.ヘルプ_k長] = "k-mer length, an odd number shorter than the reads (default: auto-selected from read length, capped at {0})",
+            [メッセージID.ヘルプ_kmerカットオフ] = "Minimum trusted k-mer count (default: auto-selected from k-mer spectrum)",
+            [メッセージID.ヘルプ_Phred] = "Phred score ASCII offset ({0}) (default: {1})",
+            [メッセージID.ヘルプ_クオリティカットオフ] = "Minimum trusted base quality score (default: {0})",
+            [メッセージID.ヘルプ_メモリ予算] = "Memory limit for k-mer counting, e.g. 2G, 512M (default: 1/4 of available memory, 768M to 4G; {0} here)",
+            [メッセージID.ヘルプ_メモリ上限] = "Upper limit of managed memory (the GC heap) for the whole run, e.g. 16G; the process uses a little more for native buffers. Without -mem, the k-mer counting budget becomes 1/4 of this limit (768M to 4G). A run that needs more stops with an out-of-memory error (default: no limit)",
+            [メッセージID.メモリ上限を掛けた] = "[Info] Limited the GC heap to {0} (-maxmem)",
+            [メッセージID.メモリ上限を掛けられなかった] = "[Warning] Could not limit the GC heap to {0} (-maxmem); the run continues without the limit",
+            [メッセージID.メモリ上限で足りなかった] = "[Error] Ran out of memory under the limit -maxmem {0}; raise the limit or omit -maxmem",
+            [メッセージID.ヘルプ_一時ディレクトリ] = "Working directory for final output and intermediate files (default: {0})",
+            [メッセージID.ヘルプ_一時ディレクトリ削除] = "Delete intermediate files upon completion, keeping final output and logs (default: false)",
+            [メッセージID.ヘルプ_スレッド数] = "Worker threads for read loading (default: logical processor count)",
+            [メッセージID.ヘルプ_言語] = "Message language (default: {0})",
+            [メッセージID.ヘルプ_バージョン] = "Display version information and exit",
+            [メッセージID.ヘルプ_ヘルプ] = "Display usage information and exit",
+            [メッセージID.ヘルプ_オンメモリ] = "Keep intermediate reads and k-mer counting runs in memory instead of on disk; uses more memory, cannot be combined with -mem (default: false)",
+            [メッセージID.分岐のない閉路] = "[Info] Recovered {0} unbranched closed loop(s) missed by standard entry criteria",
+            [メッセージID.ヘルプ_ログ水準] = "Console log verbosity level (default: {0}); full log is always saved to {1} in temp directory",
+        };
+
+        /// <summary>
+        /// 日本語
+        /// </summary>
+        private static readonly Dictionary<メッセージID, string> C_辞書_日本語 = new()
+        {
+            [メッセージID.Unitigを書き出した] = "[Info] unitig を {0} 本 {1} に書き出した",
+            [メッセージID.kmerインデックス構築開始] = "k-mer インデックスの構築を開始",
+            [メッセージID.kmerカットオフ適用] = "k-mer カットオフを適用中",
+            [メッセージID.Unitig構築開始] = "unitig の構築を開始",
+            [メッセージID.リード読込完了] = "{1} から {0} 件のリードを読み込み完了",
+            [メッセージID.リード2の読込開始] = "リバースリードファイルを読み込み中",
+            [メッセージID.例外を無視_見出し] = "[Warning] 以下の例外を無視して処理を続行します:",
+            [メッセージID.例外を無視_メソッド] = "          メソッド: {0}",
+            [メッセージID.停止_見出し] = "[Error] 処理が停止しました:",
+            [メッセージID.停止_メソッド] = "        メソッド: {0}",
+            [メッセージID.タイムスタンプ] = "[Log] {0:yyyy/MM/dd HH:mm:ss}",
+            [メッセージID.Phred_明示指定と不一致] = "[Warning] クオリティ形式が Phred{0} に見えますが -p {1} が指定されています。明示指定を優先しますが、データが実際に Phred{3} の場合は -p {2} で再実行してください",
+            [メッセージID.Phred_自動判定] = "[Info] Phred オフセットを {0} と自動判定 (検出 ASCII 範囲: [{1}, {2}]) -- 上書きする場合は -p を指定してください",
+            [メッセージID.Phred_検査の警告] = "[Warning] {0} の Phred エンコーディング検査警告: {1}",
+            [メッセージID.kmerカットオフ_混合モデル] = "[Info] 2 成分混合モデルより k-mer カットオフを {0} に自動決定 (単一コピー平均: {1:0.#}、信頼下限: {2}、過分散: {3:0.##}、EM 反復: {4} 回) -- 上書きする場合は -kc を指定してください",
+            [メッセージID.kmerカットオフ_谷が不明] = "[Info] ヒストグラムの明確な谷を検出不可 (二峰性スペクトルの欠如) -- -kc {0} を保持",
+            [メッセージID.kmerカットオフ_スペクトル] = "[Info] k-mer スペクトルより k-mer カットオフを {0} に自動決定 -- 上書きする場合は -kc を指定してください",
+            [メッセージID.kmerヒストグラム] = "[Info] k-mer 出現頻度ヒストグラム (出現回数: 固有 k-mer 数): {0}",
+            [メッセージID.スペクトルの谷が不明] = "[Info] ヒストグラムの明確な谷を検出できませんでした (現在のカバレッジでは二峰性を示さない可能性があります)",
+            [メッセージID.スペクトルの谷とピーク] = "[Info] k-mer スペクトル: 谷 = 頻度 {0} ({1} 種類)、単一コピーピーク = 頻度 {2} ({3} 種類)",
+            [メッセージID.ゲノムサイズとカバレッジの推定] = "[Info] 推定ゲノムサイズ: {0:N0} bp、推定カバレッジ: {1}",
+            [メッセージID.k自動選択_リード長不明] = "[Info] リード長をサンプル抽出できなかったため -k {0} を保持",
+            [メッセージID.k自動選択_リード長が短い] = "[Info] 観測リード長 ({0} bp) が自動選択には短すぎるため -k {1} を保持",
+            [メッセージID.k自動選択] = "[Info] 観測リード長 ({1} bp) に基づき k={0} を自動選択 -- 上書きする場合は -k を指定してください",
+            [メッセージID.開始kmerの探索] = "[Debug] 開始 k-mer を探索中",
+            [メッセージID.リード長の観測値] = "[Info] 観測リード長 (サンプル中央値): {0} bp",
+            [メッセージID.一時ディレクトリが既にある] = "ディレクトリ {0} は既に存在します",
+            [メッセージID.パスの確認] = "指定されたパスを確認してください",
+            [メッセージID.開発中] = "開発中機能です",
+            [メッセージID.リード読込の進捗] = "[Debug] {0} 件のリードを読み込み完了",
+            [メッセージID.リード1の読込開始] = "フォワードリードファイルを読み込み中",
+            [メッセージID.単一リードの読込開始] = "リードファイルを読み込み中",
+            [メッセージID.Phred_ファイル間で不一致] = "[Warning] 2 つのリードファイル間で Phred オフセット推定値が不一致です (read1 -> {0}、read2 -> {1}) -- 指定値 -p {2} を維持します",
+            [メッセージID.Phred_未確定] = "未確定",
+            [メッセージID.kmer種類数] = "[Debug] 固有 k-mer 数: {0}",
+            [メッセージID.採用kmer数] = "[Debug] 採用 k-mer 数: {0}",
+            [メッセージID.門で落としたkmer数] = "[Debug] 1 回の門: 位置 {0}、1 回しか出ない k-mer {1} 件を数えの表に入れなかった",
+            [メッセージID.概要_説明] = "Tsugiki -- ウイルス向けショートリードゲノムアセンブラ",
+            [メッセージID.概要_バージョン] = "バージョン: {0}",
+            [メッセージID.ヘルプ_使い方] = "使用方法: tsugiki {0} <path> [{1} <path>] [options]",
+            [メッセージID.ヘルプ節_入力] = "# 入力設定",
+            [メッセージID.ヘルプ節_kmerと品質] = "# k-mer / 品質設定",
+            [メッセージID.ヘルプ節_出力とその他] = "# 出力 / その他設定",
+            [メッセージID.ヘルプ_リード1] = "フォワード側 fastq(.gz) のパス (必須。シングルエンド時も指定)。カンマ区切りで複数ライブラリを渡せる",
+            [メッセージID.ヘルプ_リード2] = "リバース側 fastq(.gz) のパス。-1 と同じ順でカンマ区切り",
+            [メッセージID.ヘルプ_シングル] = "シングルエンド fastq(.gz) のパス。カンマ区切りで複数指定でき、-1/-2 のライブラリに加わる",
+            [メッセージID.ヘルプ_k長] = "k-mer 長 (奇数、リード長より短く) (デフォルト: リード長から自動算出、上限 {0})",
+            [メッセージID.ヘルプ_kmerカットオフ] = "信頼する最小 k-mer 出現頻度 (デフォルト: k-mer スペクトルから自動算出)",
+            [メッセージID.ヘルプ_Phred] = "Phred スコア ASCII オフセット ({0}) (デフォルト: {1})",
+            [メッセージID.ヘルプ_クオリティカットオフ] = "信頼する塩基クオリティの下限値 (デフォルト: {0})",
+            [メッセージID.ヘルプ_メモリ予算] = "k-mer カウント用のメモリ割り当て上限 (例: 2G, 512M) (デフォルト: 使えるメモリの 1/4 を 768M〜4G に収めた値、この環境では {0})",
+            [メッセージID.ヘルプ_メモリ上限] = "実行全体のマネージドメモリ (GC のヒープ) の上限 (例: 16G)。プロセスはネイティブのバッファの分だけ少し多く使う。-mem を指定しないときは、k-mer カウント用の割り当てをこの上限の 1/4 (768M〜4G) にする。これより多く要る実行はメモリ不足で止まる (デフォルト: 上限なし)",
+            [メッセージID.メモリ上限を掛けた] = "[Info] GC のヒープの上限を {0} にした (-maxmem)",
+            [メッセージID.メモリ上限を掛けられなかった] = "[Warning] GC のヒープの上限を {0} にできなかった (-maxmem)。上限なしで続ける",
+            [メッセージID.メモリ上限で足りなかった] = "[Error] 上限 -maxmem {0} の下でメモリが足りなくなった。上限を上げるか、-maxmem を外して流し直す",
+            [メッセージID.ヘルプ_一時ディレクトリ] = "作業ディレクトリ。最終成果物と中間ファイルを出力 (デフォルト: {0})",
+            [メッセージID.ヘルプ_一時ディレクトリ削除] = "終了時に中間ファイルを削除し、最終成果物とログのみ保持 (デフォルト: 削除しない)",
+            [メッセージID.ヘルプ_スレッド数] = "リード読み込みに使用するワーカー スレッド数 (デフォルト: 論理プロセッサ数)",
+            [メッセージID.ヘルプ_言語] = "表示メッセージの言語設定 (デフォルト: {0})",
+            [メッセージID.ヘルプ_バージョン] = "バージョン情報を表示して終了",
+            [メッセージID.ヘルプ_ヘルプ] = "ヘルプメッセージを表示して終了",
+            [メッセージID.ヘルプ_オンメモリ] = "中間のリードと k-mer 計数の途中結果をディスクではなくメモリに置く。メモリ使用量は増える。-mem とは併用できない (デフォルト: false)",
+            [メッセージID.分岐のない閉路] = "[Info] 通常のエントリ条件で取得できない分岐のない閉路 {0} 個を回収",
+            [メッセージID.ヘルプ_ログ水準] = "コンソールへのログ出力詳細度 (デフォルト: {0})。一時ディレクトリの {1} には常時全ログを保存",
+        };
+
+        /// <summary>
+        /// 中国語
+        /// </summary>
+        private static readonly Dictionary<メッセージID, string> C_辞書_中国語 = new()
+        {
+            [メッセージID.Unitigを書き出した] = "[Info] 已将 {0} 条 unitig 写入 {1}",
+            [メッセージID.kmerインデックス構築開始] = "开始构建 k-mer 索引",
+            [メッセージID.kmerカットオフ適用] = "正在应用 k-mer 截断阈值",
+            [メッセージID.Unitig構築開始] = "开始构建 unitig",
+            [メッセージID.リード読込完了] = "已从 {1} 读取 {0} 条 reads",
+            [メッセージID.リード2の読込開始] = "正在读取反向 reads 文件",
+            [メッセージID.例外を無視_見出し] = "[Warning] 将忽略以下异常并继续运行：",
+            [メッセージID.例外を無視_メソッド] = "          方法：{0}",
+            [メッセージID.停止_見出し] = "[Error] 程序运行已停止：",
+            [メッセージID.停止_メソッド] = "        方法：{0}",
+            [メッセージID.タイムスタンプ] = "[Log] {0:yyyy/MM/dd HH:mm:ss}",
+            [メッセージID.Phred_明示指定と不一致] = "[Warning] 质量格式看起来像 Phred{0}，但显式指定了 -p {1}；优先采用显式指定值 (若数据确为 Phred{3}，请使用 -p {2} 重新运行)",
+            [メッセージID.Phred_自動判定] = "[Info] 根据质量字符串自动判定 Phred 偏移为 {0} (观测 ASCII 范围：[{1}, {2}])；显式指定 -p 可覆盖此设置",
+            [メッセージID.Phred_検査の警告] = "[Warning] {0} 的 Phred 编码检查警告：{1}",
+            [メッセージID.kmerカットオフ_混合モデル] = "[Info] 通过双成分混合模型自动选择 k-mer 截断阈值为 {0} (单拷贝均值：{1:0.#}，可信下限：{2}，离散度：{3:0.##}，EM 迭代：{4} 次)；显式指定 -kc 可覆盖",
+            [メッセージID.kmerカットオフ_谷が不明] = "[Info] 无法识别明确的直方图谷值 (可能缺乏双峰特征)，保持 -kc {0}",
+            [メッセージID.kmerカットオフ_スペクトル] = "[Info] 根据 k-mer 谱自动选择 k-mer 截断阈值为 {0}；显式指定 -kc 可覆盖",
+            [メッセージID.kmerヒストグラム] = "[Info] k-mer 频数直方图 (出现次数: 独特 k-mer 数)：{0}",
+            [メッセージID.スペクトルの谷が不明] = "[Info] 无法识别明确的直方图谷值 (在此覆盖度下 k-mer 谱可能不呈现双峰)",
+            [メッセージID.スペクトルの谷とピーク] = "[Info] k-mer 谱：谷值位于频数 {0} ({1} 种)，单拷贝峰值位于频数 {2} ({3} 种)",
+            [メッセージID.ゲノムサイズとカバレッジの推定] = "[Info] 估计基因组大小：{0:N0} bp，估计覆盖度：{1}",
+            [メッセージID.k自動選択_リード長不明] = "[Info] 无法采样获得 read 长度，保持 -k {0}",
+            [メッセージID.k自動選択_リード長が短い] = "[Info] 观测 read 长度 ({0} bp) 过短，无法自动选择 k，保持 -k {1}",
+            [メッセージID.k自動選択] = "[Info] 根据观测 read 长度 ({1} bp) 自动选择 k={0}；显式指定 -k 可覆盖",
+            [メッセージID.開始kmerの探索] = "[Debug] 正在搜索起始 k-mer",
+            [メッセージID.リード長の観測値] = "[Info] 观测 read 长度 (采样中位数)：{0} bp",
+            [メッセージID.一時ディレクトリが既にある] = "目录 {0} 已存在",
+            [メッセージID.パスの確認] = "请检查指定的路径",
+            [メッセージID.開発中] = "功能正在开发中",
+            [メッセージID.リード読込の進捗] = "[Debug] 已读取 {0} 条 reads",
+            [メッセージID.リード1の読込開始] = "正在读取正向 reads 文件",
+            [メッセージID.単一リードの読込開始] = "正在读取 reads 文件",
+            [メッセージID.Phred_ファイル間で不一致] = "[Warning] 两个 reads 文件推断出的 Phred 偏移不一致 (read1 -> {0}，read2 -> {1})；保持 -p {2} 不变",
+            [メッセージID.Phred_未確定] = "未确定",
+            [メッセージID.kmer種類数] = "[Debug] 独特 k-mer 数：{0}",
+            [メッセージID.採用kmer数] = "[Debug] 保留 k-mer 数：{0}",
+            [メッセージID.門で落としたkmer数] = "[Debug] 单次门：位置 {0}，未计入仅出现一次的 k-mer {1} 个",
+            [メッセージID.概要_説明] = "Tsugiki -- 面向病毒的短读长基因组组装工具",
+            [メッセージID.概要_バージョン] = "版本：{0}",
+            [メッセージID.ヘルプ_使い方] = "用法：tsugiki {0} <path> [{1} <path>] [options]",
+            [メッセージID.ヘルプ節_入力] = "# 输入设置",
+            [メッセージID.ヘルプ節_kmerと品質] = "# k-mer / 质量设置",
+            [メッセージID.ヘルプ節_出力とその他] = "# 输出 / 其他设置",
+            [メッセージID.ヘルプ_リード1] = "正向 fastq(.gz) 路径 (必填；单端 reads 也使用此项)。可用逗号分隔以指定多个文库",
+            [メッセージID.ヘルプ_リード2] = "反向 fastq(.gz) 路径。按与 -1 相同的顺序用逗号分隔",
+            [メッセージID.ヘルプ_シングル] = "单端 fastq(.gz) 路径。可用逗号分隔以指定多个文库，与 -1/-2 的文库合并",
+            [メッセージID.ヘルプ_k長] = "k-mer 长度 (奇数，且短于 read 长度) (默认：根据 read 长度自动计算，上限 {0})",
+            [メッセージID.ヘルプ_kmerカットオフ] = "可信 k-mer 的最小出现频数 (默认：根据 k-mer 谱自动计算)",
+            [メッセージID.ヘルプ_Phred] = "Phred 分数 ASCII 偏移量 ({0}) (默认：{1})",
+            [メッセージID.ヘルプ_クオリティカットオフ] = "可信碱基质量下限值 (默认：{0})",
+            [メッセージID.ヘルプ_メモリ予算] = "k-mer 计数内存上限，如 2G、512M (默认：可用内存的 1/4，限制在 768M 到 4G 之间；本环境为 {0})",
+            [メッセージID.ヘルプ_メモリ上限] = "整个运行的托管内存 (GC 堆) 上限，如 16G；进程还会为本机缓冲区多用一些。未指定 -mem 时，k-mer 计数内存为此上限的 1/4 (768M 到 4G)。需要更多内存的运行会因内存不足而停止 (默认：无上限)",
+            [メッセージID.メモリ上限を掛けた] = "[Info] 已将 GC 堆上限设为 {0} (-maxmem)",
+            [メッセージID.メモリ上限を掛けられなかった] = "[Warning] 无法将 GC 堆上限设为 {0} (-maxmem)，将在无上限的情况下继续",
+            [メッセージID.メモリ上限で足りなかった] = "[Error] 在 -maxmem {0} 的上限下内存不足；请提高上限或去掉 -maxmem",
+            [メッセージID.ヘルプ_一時ディレクトリ] = "工作目录，用于存放最终结果及中间文件 (默认：{0})",
+            [メッセージID.ヘルプ_一時ディレクトリ削除] = "运行完成后删除中间文件，仅保留最终结果和日志 (默认：不删除)",
+            [メッセージID.ヘルプ_スレッド数] = "用于读取 reads 的工作线程数 (默认：逻辑处理器数)",
+            [メッセージID.ヘルプ_言語] = "消息显示语言 (默认：{0})",
+            [メッセージID.ヘルプ_バージョン] = "显示版本信息并退出",
+            [メッセージID.ヘルプ_ヘルプ] = "显示此帮助信息并退出",
+            [メッセージID.ヘルプ_オンメモリ] = "将中间 reads 和 k-mer 计数的中间结果保存在内存而非磁盘中；内存用量会增加，不能与 -mem 同时使用 (默认：false)",
+            [メッセージID.分岐のない閉路] = "[Info] 已找回常规入口条件未覆盖的无分支闭环 {0} 个",
+            [メッセージID.ヘルプ_ログ水準] = "控制台日志详细程度 (默认：{0})；临时目录中的 {1} 始终保留完整日志",
+        };
+
+        #endregion
+
+        #region 公開メソッド
+
+        /// <summary>
+        /// p_ID の書式文字列
+        /// </summary>
+        /// <param name="p_言語"></param>
+        /// <param name="p_ID"></param>
+        /// <returns></returns>
+        public static string Get_書式(言語 p_言語, メッセージID p_ID)
+        {
+            var l_辞書 = Get_辞書(p_言語);
+            return l_辞書 is not null && l_辞書.TryGetValue(p_ID, out var l_書式) ? l_書式 : C_辞書_英語.TryGetValue(p_ID, out var l_英語) ? l_英語 : p_ID.ToString();
+        }
+
+        #endregion
+
+        #region テストメソッド
+
+        /// <summary>
+        /// その言語にこの ID の訳があるか
+        /// </summary>
+        /// <param name="p_言語"></param>
+        /// <param name="p_ID"></param>
+        /// <returns></returns>
+        public static bool Has訳(言語 p_言語, メッセージID p_ID)
+        {
+            return Get_辞書(p_言語)?.ContainsKey(p_ID) == true;
+        }
+
+        #endregion
+
+        #region 内部メソッド
+
+        /// <summary>
+        /// その言語の辞書
+        /// </summary>
+        /// <param name="p_言語"></param>
+        /// <returns></returns>
+        private static Dictionary<メッセージID, string>? Get_辞書(言語 p_言語)
+        {
+            return p_言語 switch
+            {
+                言語.英語 => C_辞書_英語,
+                言語.日本語 => C_辞書_日本語,
+                言語.中国語 => C_辞書_中国語,
+                _ => null,
+            };
+        }
+
+        #endregion
+    }
+}
