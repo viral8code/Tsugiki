@@ -7,8 +7,9 @@ namespace Tsugiki.IO
     /// リードファイルの先頭を標本抽出して、アダプターの読み抜け (挿入断片がリードより短く、アダプターまで読んだリード) の割合を調べる
     /// </summary>
     /// <remarks>
-    /// Tsugiki はアダプターを切らない。読み抜けの多いリードをそのまま組むと、アダプターの k-mer が本道を枝だらけにして、ほとんど組めない
+    /// 読み抜けの多いリードをそのまま組むと、アダプターの k-mer が本道を枝だらけにして、ほとんど組めない
     /// (phi6 の SRR9030131 では、標本のほぼすべてのリードに Nextera のアダプターがあり、phi6 の配列が 1 本も組めなかった)。
+    /// ペアエンドのライブラリは AdapterTrimmer がこの割合で切るかを決める。切らないライブラリ (シングルエンド・-at off) で
     /// 割合が C_警告する割合 以上なら、先に切るよう警告する。
     /// </remarks>
     internal static class AdapterSniffer
@@ -45,6 +46,20 @@ namespace Tsugiki.IO
                 return;
             }
 
+            var (l_名前, l_割合) = Get_読み抜けの割合(p_ファイルパス);
+            if (l_割合 >= C_警告する割合)
+            {
+                Logger.V_出力(メッセージID.アダプターの読み抜け, Path.GetFileName(p_ファイルパス), l_割合 * 100D, l_名前);
+            }
+        }
+
+        /// <summary>
+        /// ファイルの先頭の標本のうち、アダプターを含むリードの割合 (最も多いアダプターで数える)
+        /// </summary>
+        /// <param name="p_ファイルパス">リードのファイル</param>
+        /// <returns>最も多いアダプターの名前と、それを含むリードの割合</returns>
+        public static (string A_名前, double A_割合) Get_読み抜けの割合(string p_ファイルパス)
+        {
             // 塩基列の控えは全体を読み切る前提なので使わず、先頭だけを読む
             List<string> l_標本 = [];
             using (var l_読み込み = new FastqReader(p_ファイルパス))
@@ -55,11 +70,7 @@ namespace Tsugiki.IO
                 }
             }
 
-            var (l_名前, l_割合) = Get_読み抜けの割合(l_標本);
-            if (l_割合 >= C_警告する割合)
-            {
-                Logger.V_出力(メッセージID.アダプターの読み抜け, Path.GetFileName(p_ファイルパス), l_割合 * 100D, l_名前);
-            }
+            return Get_読み抜けの割合(l_標本);
         }
 
         /// <summary>

@@ -63,6 +63,11 @@
         public const ulong 間引き深さの既定値 = 100UL;
 
         /// <summary>
+        /// -at auto でアダプターを切る、標本のうちアダプターの頭を含むリードの割合 (R1 と R2 の多いほう) の下限
+        /// </summary>
+        public const double アダプターを切る割合 = 0.01D;
+
+        /// <summary>
         /// 一時ディレクトリの既定値
         /// </summary>
         public const string 一時ディレクトリの既定値 = "temp";
@@ -154,6 +159,11 @@
             public const string 間引き深さ = "-nd";
 
             /// <summary>
+            /// アダプターを切るかどうか
+            /// </summary>
+            public const string アダプター切り = "-at";
+
+            /// <summary>
             /// ヘルプ
             /// </summary>
             public const string ヘルプ = "-h";
@@ -227,6 +237,31 @@
             /// 中国語
             /// </summary>
             public const string 中国語 = "zh";
+
+            #endregion
+        }
+
+        /// <summary>
+        /// -at に指定できる値
+        /// </summary>
+        public static class アダプター切り名
+        {
+            #region 定数
+
+            /// <summary>
+            /// 自動
+            /// </summary>
+            public const string 自動 = "auto";
+
+            /// <summary>
+            /// 常に
+            /// </summary>
+            public const string 常に = "on";
+
+            /// <summary>
+            /// しない
+            /// </summary>
+            public const string しない = "off";
 
             #endregion
         }

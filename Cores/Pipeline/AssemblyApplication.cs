@@ -156,10 +156,11 @@ namespace Tsugiki.Cores.Pipeline
             {
                 var (l_順リード, l_逆リード) = l_引数.A_ライブラリ群[l_引];
                 PhredSniffer.V_解決_Phredオフセット(l_引数, l_引, l_順リード, l_逆リード);
-                AdapterSniffer.V_警告_読み抜け(l_順リード);
-                AdapterSniffer.V_警告_読み抜け(l_逆リード);
             }
 
+            var l_一時ディレクトリ = V_作成_一時ディレクトリ(l_引数);
+            // アダプターを切ったら、リード長と k も切ったリードで決める (切らないライブラリはファイルが同じなので、結果も同じ)
+            AdapterTrimmer.V_切る(l_引数, l_一時ディレクトリ);
             var l_リード長 = ReadLengthSniffer.Get_梯子上限のリード長(l_引数.A_ライブラリ群, out var l_リード長分布);
             l_引数.Set_ライブラリのリード長(l_引数.A_ライブラリ群.Select(x => ReadLengthSniffer.Get_代表リード長(x.A_順リード, x.A_逆リード) ?? l_リード長 ?? 0));
             if (l_リード長 is { } l_観測リード長)
@@ -175,9 +176,26 @@ namespace Tsugiki.Cores.Pipeline
             KmerLengthSelector.V_解決_k長(l_引数, l_リード長);
             Logger.V_出力_そのまま(l_引数.ToString());
             Logger.V_出力_タイムスタンプ();
-            var l_一時ディレクトリ = Path.Combine(Environment.CurrentDirectory, l_引数.A_一時ディレクトリ);
+            V_書き出し_unitig(l_引数, l_一時ディレクトリ, l_リード長);
+            if (l_引数.A_Is一時ディレクトリ削除)
+            {
+                V_削除_中間ファイル(l_一時ディレクトリ);
+            }
+
+            Logger.V_出力(メッセージID.開発中);
+            Logger.V_出力_タイムスタンプ();
+        }
+
+        /// <summary>
+        /// 一時ディレクトリ (出力先) を作り、ログのファイルへの書き出しを始める (入力が中にある・既にあるなら止める)
+        /// </summary>
+        /// <param name="p_引数">実行時引数</param>
+        /// <returns>一時ディレクトリのパス</returns>
+        private static string V_作成_一時ディレクトリ(Parameters p_引数)
+        {
+            var l_一時ディレクトリ = Path.Combine(Environment.CurrentDirectory, p_引数.A_一時ディレクトリ);
             var l_絶対作業パス = Path.GetFullPath(l_一時ディレクトリ).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-            foreach (var l_入力 in l_引数.A_ライブラリ群.SelectMany(x => new[] { x.A_順リード, x.A_逆リード }))
+            foreach (var l_入力 in p_引数.A_ライブラリ群.SelectMany(x => new[] { x.A_順リード, x.A_逆リード }))
             {
                 if (!string.IsNullOrWhiteSpace(l_入力) && Path.GetFullPath(l_入力).StartsWith(l_絶対作業パス, StringComparison.OrdinalIgnoreCase))
                 {
@@ -187,21 +205,14 @@ namespace Tsugiki.Cores.Pipeline
 
             if (Path.Exists(l_一時ディレクトリ))
             {
-                Logger.V_出力(メッセージID.一時ディレクトリが既にある, l_引数.A_一時ディレクトリ);
+                Logger.V_出力(メッセージID.一時ディレクトリが既にある, p_引数.A_一時ディレクトリ);
                 Logger.V_出力(メッセージID.パスの確認);
                 throw new IOException(C_出力先が既にあるメッセージ);
             }
 
             _ = Directory.CreateDirectory(l_一時ディレクトリ);
             Logger.V_開始_ファイル出力(l_一時ディレクトリ);
-            V_書き出し_unitig(l_引数, l_一時ディレクトリ, l_リード長);
-            if (l_引数.A_Is一時ディレクトリ削除)
-            {
-                V_削除_中間ファイル(l_一時ディレクトリ);
-            }
-
-            Logger.V_出力(メッセージID.開発中);
-            Logger.V_出力_タイムスタンプ();
+            return l_一時ディレクトリ;
         }
 
         /// <summary>
@@ -351,7 +362,7 @@ namespace Tsugiki.Cores.Pipeline
         /// <param name="p_一時ディレクトリ">一時ディレクトリ</param>
         private static void V_削除_中間ファイル(string p_一時ディレクトリ)
         {
-            foreach (var l_名前 in new[] { C_kmer作業ディレクトリ名, C_塩基列控えの置き場所名, C_間引いたリードの置き場所名, C_間引いた後のkmer作業ディレクトリ名, })
+            foreach (var l_名前 in new[] { C_kmer作業ディレクトリ名, C_塩基列控えの置き場所名, C_間引いたリードの置き場所名, C_間引いた後のkmer作業ディレクトリ名, AdapterTrimmer.C_置き場所名, })
             {
                 var l_パス = Path.Combine(p_一時ディレクトリ, l_名前);
                 if (Directory.Exists(l_パス))

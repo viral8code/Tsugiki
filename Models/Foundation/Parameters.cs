@@ -129,6 +129,11 @@ namespace Tsugiki.Models.Foundation
         private List<int> _ライブラリのリード長 = [];
 
         /// <summary>
+        /// アダプターを切ったリードのファイル (ライブラリの番号ごと)
+        /// </summary>
+        private readonly Dictionary<int, (string A_順リード, string A_逆リード)> _切ったリード群 = [];
+
+        /// <summary>
         /// スレッド数
         /// </summary>
         private int _スレッド数 = Environment.ProcessorCount;
@@ -316,6 +321,11 @@ namespace Tsugiki.Models.Foundation
         public ulong A_間引き深さ { get; set; } = Consts.間引き深さの既定値;
 
         /// <summary>
+        /// アダプターを切るかどうか
+        /// </summary>
+        public アダプター切り A_アダプター切り { get; set; } = アダプター切り.自動;
+
+        /// <summary>
         /// k-mer カウント時にメモリ上へ保持するカウントの総量 (バイト)
         /// </summary>
         public long A_メモリ予算バイト数 { get; private set; } = Util.Get_既定のメモリ予算();
@@ -398,6 +408,17 @@ namespace Tsugiki.Models.Foundation
         public void Set_ライブラリのリード長(IEnumerable<int> p_長さ群)
         {
             this._ライブラリのリード長 = [.. p_長さ群];
+        }
+
+        /// <summary>
+        /// ライブラリのリードを、アダプターを切ったファイルに差し替える (以後の処理はすべてこちらを読む。置き場に書いたファイルもあるので、在るかは確かめない)
+        /// </summary>
+        /// <param name="p_番号">ライブラリの番号 (0 始まり)</param>
+        /// <param name="p_順リード">切ったリード 1</param>
+        /// <param name="p_逆リード">切ったリード 2</param>
+        public void Set_切ったリード(int p_番号, string p_順リード, string p_逆リード)
+        {
+            this._切ったリード群[p_番号] = (p_順リード, p_逆リード);
         }
 
         /// <summary>
@@ -508,6 +529,7 @@ namespace Tsugiki.Models.Foundation
                 phred: {(this._Phredオフセット群.Count > 1 ? string.Join(C_項目区切り, this._Phredオフセット群) : this.A_Phredオフセット.ToString())}
                 quality cutoff: {this.A_クオリティカットオフ}
                 depth thinning target: {(this.A_間引き深さ == 0UL ? C_間引かない表示 : this.A_間引き深さ.ToString(System.Globalization.CultureInfo.InvariantCulture))}
+                adapter trimming: {Get_アダプター切り名(this.A_アダプター切り)}
                 {(this.A_Isオンメモリ ? C_オンメモリのメモリ予算の見出し : C_メモリ予算の見出し)}: {this.A_メモリ予算}
                 {C_メモリ上限の見出し}: {this.A_メモリ上限 ?? C_メモリ上限なしの表示}
                 keep intermediate data in memory : {this.A_Isオンメモリ}
@@ -527,14 +549,44 @@ namespace Tsugiki.Models.Foundation
         #region 内部メソッド
 
         /// <summary>
-        /// 実行時引数からライブラリの一覧を組み立てる
+        /// 実行時引数で指定されたライブラリの一覧を組み立てる (アダプターを切った差し替えは含まない)
         /// </summary>
         /// <returns></returns>
-        private List<(string A_順リード, string A_逆リード)> Get_入力からのライブラリ群()
+        private List<(string A_順リード, string A_逆リード)> Get_指定されたライブラリ群()
         {
             List<(string A_順リード, string A_逆リード)> l_群 = this._逆リードのパス群.Count > 0 ? [.. this._順リードのパス群.Select((x, i) => (x, i < this._逆リードのパス群.Count ? this._逆リードのパス群[i] : string.Empty))] : [.. this._順リードのパス群.Select(x => (x, string.Empty))];
             l_群.AddRange(this._シングルのパス群.Select(x => (x, string.Empty)));
             return l_群;
+        }
+
+        /// <summary>
+        /// 実行時引数からライブラリの一覧を組み立てる (アダプターを切ったライブラリは切ったファイルに差し替える)
+        /// </summary>
+        /// <returns></returns>
+        private List<(string A_順リード, string A_逆リード)> Get_入力からのライブラリ群()
+        {
+            var l_群 = this.Get_指定されたライブラリ群();
+            foreach (var (l_番号, l_切った) in this._切ったリード群)
+            {
+                l_群[l_番号] = l_切った;
+            }
+
+            return l_群;
+        }
+
+        /// <summary>
+        /// -at に書く綴り
+        /// </summary>
+        /// <param name="p_切り方">綴りへ変換する切り方</param>
+        /// <returns>-at に書く綴り</returns>
+        private static string Get_アダプター切り名(アダプター切り p_切り方)
+        {
+            return p_切り方 switch
+            {
+                アダプター切り.常に => Consts.アダプター切り名.常に,
+                アダプター切り.しない => Consts.アダプター切り名.しない,
+                _ => Consts.アダプター切り名.自動,
+            };
         }
 
         /// <summary>
@@ -583,10 +635,12 @@ namespace Tsugiki.Models.Foundation
         /// <returns></returns>
         private string Get_ライブラリ表示()
         {
+            // 入力として指定されたファイルを見せる (アダプターを切って差し替えたことはログに別に書く)
             List<string> l_行群 = [];
-            for (var i = 0; i < this.A_ライブラリ群.Count; i++)
+            var l_入力群 = this.Get_指定されたライブラリ群();
+            for (var i = 0; i < l_入力群.Count; i++)
             {
-                var (l_順リード, l_逆リード) = this.A_ライブラリ群[i];
+                var (l_順リード, l_逆リード) = l_入力群[i];
                 if (string.IsNullOrWhiteSpace(l_逆リード))
                 {
                     l_行群.Add(FormattableString.Invariant($"lib{i + 1} single: {l_順リード}"));

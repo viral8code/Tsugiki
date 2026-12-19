@@ -96,6 +96,9 @@ namespace Tsugiki.IO
                         case Consts.引数キー.ログ水準:
                             l_引数.A_ログ水準 = Get_ログ水準(p_引数列[l_位置++]);
                             break;
+                        case Consts.引数キー.アダプター切り:
+                            l_引数.A_アダプター切り = Get_アダプター切り(p_引数列[l_位置++]);
+                            break;
                         default:
                             throw new ArgumentException($"Unknown argument: {l_キー}");
                     }
@@ -184,6 +187,22 @@ namespace Tsugiki.IO
                 Consts.言語名.英語 => 言語.英語,
                 Consts.言語名.中国語 => 言語.中国語,
                 _ => throw new ArgumentException($"Unknown language \"{p_言語名}\": expected one of {Consts.言語名.日本語}, {Consts.言語名.英語}, {Consts.言語名.中国語}"),
+            };
+        }
+
+        /// <summary>
+        /// -at の綴りをアダプターの切り方にする
+        /// </summary>
+        /// <param name="p_名前">-at の値</param>
+        /// <returns>アダプターの切り方</returns>
+        private static アダプター切り Get_アダプター切り(string p_名前)
+        {
+            return p_名前 switch
+            {
+                Consts.アダプター切り名.自動 => アダプター切り.自動,
+                Consts.アダプター切り名.常に => アダプター切り.常に,
+                Consts.アダプター切り名.しない => アダプター切り.しない,
+                _ => throw new ArgumentException($"Unknown adapter trimming mode \"{p_名前}\": expected one of {Consts.アダプター切り名.自動}, {Consts.アダプター切り名.常に}, {Consts.アダプター切り名.しない}"),
             };
         }
 
