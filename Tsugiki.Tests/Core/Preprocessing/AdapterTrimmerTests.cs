@@ -289,6 +289,10 @@ namespace Tsugiki.Tests.Core.Preprocessing
             var (l_切った1, l_切った2) = l_引数.A_ライブラリ群[0];
             var l_レコード1 = Get_レコード群(l_切った1);
             var l_レコード2 = Get_レコード群(l_切った2);
+            // 切った組の R2 は k-mer を二重に数えないよう品質を最低にし (塩基列は残す)、R1 と切らなかった組はそのまま
+            Assert.Equal([true, false, true, true], l_レコード2.Select(static x => x.A_クオリティ.All(static y => y == (char)Consts.Phredオフセットの既定値)));
+            Assert.All(l_レコード1, static x => Assert.All(x.A_クオリティ, static y => Assert.Equal(C_品質の文字, y)));
+            Assert.Equal(Get_対(l_レコード1[0].A_配列).A_R2[..80], l_レコード2[0].A_配列);
             Assert.Equal(["@p0", "@p2", "@p3", "@p5"], l_レコード1.Select(static x => x.A_ID));
             Assert.Equal(["@p0", "@p2", "@p3", "@p5"], l_レコード2.Select(static x => x.A_ID));
             Assert.Equal([80, C_リード長, 120, 145], l_レコード1.Select(static x => x.A_配列.Length));

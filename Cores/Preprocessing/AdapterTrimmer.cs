@@ -14,6 +14,9 @@ namespace Tsugiki.Cores.Preprocessing
     /// R2 の先頭 L 塩基の逆相補は同じ配列になり、どちらのリードも位置 L からアダプターが始まる。
     /// そこで、アダプターの頭が始まる位置を候補にし (途中にあれば頭の全長、末端なら残りの長さだけを比べる)、
     /// 相方との重なりで確かめられた最初の候補で両方を同じ長さに切る。確かめられない候補 (ゲノムにたまたまある頭など) では切らない。
+    /// 切った組の R1 と R2 は同じ挿入断片を両鎖で読んでいるので、そのままでは k-mer が 2 回ずつ数えられ、PCR などで入った誤りも 2 回出て、
+    /// スペクトルの谷と山を読み違える。そこで R2 の品質を最低にして書き、k-mer の数えと間引きでは R2 を使わない (1 断片に 1 票)。
+    /// 塩基列は残すので、リードの始まりの積み上がりと鎖ごとの深さの数え直しは R2 も数える。
     /// 重なりを自由に探すことはしない (挿入断片がリードより長いとき、低複雑度の配列や縦列反復で誤るため)。
     /// 標本でアダプターの頭を含むリードの割合が Consts.アダプターを切る割合 未満のライブラリには触れない (結果は切らない場合とまったく同じ)。
     /// </remarks>
@@ -103,7 +106,7 @@ namespace Tsugiki.Cores.Preprocessing
                 var l_Is圧縮 = !中間データ置き場.A_Is有効;
                 var l_出力1 = Path.Combine(l_置き場所, Get_ファイル名(l_引 + 1, 1, l_Is圧縮));
                 var l_出力2 = Path.Combine(l_置き場所, Get_ファイル名(l_引 + 1, 2, l_Is圧縮));
-                var l_集計 = V_切る_ライブラリ(l_順リード, l_逆リード, l_出力1, l_出力2, l_アダプター, l_Is圧縮);
+                var l_集計 = V_切る_ライブラリ(l_順リード, l_逆リード, l_出力1, l_出力2, l_アダプター, (char)p_引数.Get_Phredオフセット(l_引), l_Is圧縮);
                 p_引数.Set_切ったリード(l_引, l_出力1, l_出力2);
                 if (中間データ置き場.A_Is有効)
                 {
@@ -118,6 +121,11 @@ namespace Tsugiki.Cores.Preprocessing
                 if (l_切った割合 < l_割合 * C_切りが少ないとみなす比)
                 {
                     Logger.V_出力(メッセージID.アダプターの切りが少ない, FormattableString.Invariant($"lib{l_引 + 1}"), l_割合 * 100D, l_名前, l_切った割合 * 100D);
+                }
+
+                if (l_集計.A_切った組数 > 0 && p_引数.A_クオリティカットオフ <= 0)
+                {
+                    Logger.V_出力(メッセージID.重なる組を二重に数える, FormattableString.Invariant($"lib{l_引 + 1}"));
                 }
             }
         }
@@ -220,9 +228,10 @@ namespace Tsugiki.Cores.Preprocessing
         /// <param name="p_出力1">切った R1 の書き出し先</param>
         /// <param name="p_出力2">切った R2 の書き出し先</param>
         /// <param name="p_アダプター">アダプターの頭</param>
+        /// <param name="p_最低の品質">最低の品質の文字 (Phred オフセットそのもの)。切った組の R2 はこの品質で書く</param>
         /// <param name="p_Is圧縮">真なら gzip で書く</param>
         /// <returns>集計</returns>
-        private static 切りの集計 V_切る_ライブラリ(string p_順リード, string p_逆リード, string p_出力1, string p_出力2, string p_アダプター, bool p_Is圧縮)
+        private static 切りの集計 V_切る_ライブラリ(string p_順リード, string p_逆リード, string p_出力1, string p_出力2, string p_アダプター, char p_最低の品質, bool p_Is圧縮)
         {
             using var l_読み込み1 = new FastqReader(p_順リード);
             using var l_読み込み2 = new FastqReader(p_逆リード);
@@ -250,12 +259,12 @@ namespace Tsugiki.Cores.Preprocessing
                     // 相方のない余りのリードは、そのまま書く
                     if (l_番号 < l_束1.Count)
                     {
-                        V_書き込み_切って(l_書き込み1, l_束1[l_番号], l_長さ);
+                        V_書き込み_切って(l_書き込み1, l_束1[l_番号], l_長さ, null);
                     }
 
                     if (l_番号 < l_束2.Count)
                     {
-                        V_書き込み_切って(l_書き込み2, l_束2[l_番号], l_長さ);
+                        V_書き込み_切って(l_書き込み2, l_束2[l_番号], l_長さ, l_長さ is null ? null : p_最低の品質);
                     }
                 }
             }
@@ -269,10 +278,11 @@ namespace Tsugiki.Cores.Preprocessing
         /// <param name="p_書き込み">書き込み</param>
         /// <param name="p_レコード">リード</param>
         /// <param name="p_長さ">切る長さ、切らなければ null</param>
-        private static void V_書き込み_切って(FastqWriter p_書き込み, (string A_ID, string A_配列, string A_クオリティ) p_レコード, int? p_長さ)
+        /// <param name="p_品質">全塩基をこの品質で書く、元の品質のままなら null</param>
+        private static void V_書き込み_切って(FastqWriter p_書き込み, (string A_ID, string A_配列, string A_クオリティ) p_レコード, int? p_長さ, char? p_品質)
         {
             var l_長さ = Math.Min(p_長さ ?? int.MaxValue, p_レコード.A_配列.Length);
-            p_書き込み.V_書き込み(p_レコード.A_ID, p_レコード.A_配列[..l_長さ], p_レコード.A_クオリティ[..l_長さ]);
+            p_書き込み.V_書き込み(p_レコード.A_ID, p_レコード.A_配列[..l_長さ], p_品質 is { } l_品質 ? new string(l_品質, l_長さ) : p_レコード.A_クオリティ[..l_長さ]);
         }
 
         /// <summary>
