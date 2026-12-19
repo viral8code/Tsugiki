@@ -156,6 +156,8 @@ namespace Tsugiki.Cores.Pipeline
             {
                 var (l_順リード, l_逆リード) = l_引数.A_ライブラリ群[l_引];
                 PhredSniffer.V_解決_Phredオフセット(l_引数, l_引, l_順リード, l_逆リード);
+                AdapterSniffer.V_警告_読み抜け(l_順リード);
+                AdapterSniffer.V_警告_読み抜け(l_逆リード);
             }
 
             var l_リード長 = ReadLengthSniffer.Get_梯子上限のリード長(l_引数.A_ライブラリ群, out var l_リード長分布);
@@ -223,13 +225,17 @@ namespace Tsugiki.Cores.Pipeline
             l_kmerインデックス.V_解放_控え();
             Logger.V_出力_タイムスタンプ();
             Logger.V_出力(メッセージID.Unitig構築開始);
-            var l_unitig群 = FigureEightSplitter.Get_8の字を分けたunitig群(TipClipper.Get_先端を刈ったunitig群(l_kmerインデックス), p_引数.A_k長);
+            // 誤りの枝の木と泡の深さは、元のリードで鎖ごとに数え直す (間引いた索引では比が崩れ、鎖の偏りも見えない)
+            var l_深さ計 = new OriginalDepthMeter(l_kmerインデックス, KmerCounting.Get_ファイル群(p_引数).Select(x => x.A_パス));
+            var l_unitig群 = FigureEightSplitter.Get_8の字を分けたunitig群(TipClipper.Get_先端を刈ったunitig群(l_kmerインデックス, l_深さ計, out var l_潰した泡), p_引数.A_k長);
             List<形を決めた配列> l_配列群;
             using (new StageTimer("topology"))
             {
                 // 深さは間引く前のリードで測る (間引いたリードでは深さが目標へ揃い、末端反復の段差も混入の浅さも見えなくなる)
                 l_配列群 = CircularGenomeResolver.Get_形を決めた配列群(l_unitig群, l_kmerインデックス, KmerCounting.Get_ファイル群(p_引数));
             }
+
+            l_配列群 = [.. l_配列群.Select(x => x with { A_潰した泡数 = Get_潰した泡の数(x, l_潰した泡, p_引数.A_k長) })];
 
             var l_出力パス = Path.Combine(p_一時ディレクトリ, Consts.Unitigファイル名);
             using (var l_書き込み = new FastaWriter(l_出力パス))
@@ -305,7 +311,32 @@ namespace Tsugiki.Cores.Pipeline
                 }
             }
 
+            if (p_配列.A_潰した泡数 > 0)
+            {
+                _ = l_見出し.Append(FormattableString.Invariant($" collapsed_bubbles={p_配列.A_潰した泡数}"));
+            }
+
             return l_見出し.ToString();
+        }
+
+        /// <summary>
+        /// 配列の中で、読み誤りとみて潰した泡の数 (残した道がどちらかの向きで含まれる数)
+        /// </summary>
+        /// <param name="p_配列">形を決めた配列</param>
+        /// <param name="p_潰した泡">潰した泡</param>
+        /// <param name="p_k長">k 長</param>
+        /// <returns>泡の数</returns>
+        public static int Get_潰した泡の数(形を決めた配列 p_配列, IReadOnlyList<潰した泡> p_潰した泡, int p_k長)
+        {
+            if (p_潰した泡.Count == 0)
+            {
+                return 0;
+            }
+
+            // 環では継ぎ目を跨ぐ泡も数えるため、先頭を末尾に足して探す
+            var l_配列 = p_配列.A_形 == 配列の形.環状 ? p_配列.A_配列 + p_配列.A_配列[..Math.Min(p_配列.A_配列.Length, 2 * p_k長)] : p_配列.A_配列;
+            var l_逆 = Util.V_逆相補(l_配列);
+            return p_潰した泡.Count(x => l_配列.Contains(x.A_残した道, StringComparison.Ordinal) || l_逆.Contains(x.A_残した道, StringComparison.Ordinal));
         }
 
         /// <summary>

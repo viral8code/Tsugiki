@@ -1,5 +1,6 @@
 ﻿using Tsugiki.Commons;
 using Tsugiki.Models.Foundation;
+using Tsugiki.Models.UnitigBuilding;
 using Tsugiki.Utilities;
 
 namespace Tsugiki.Cores.UnitigBuilding
@@ -19,6 +20,17 @@ namespace Tsugiki.Cores.UnitigBuilding
     /// </remarks>
     internal static class TipClipper
     {
+        #region 型
+
+        /// <summary>
+        /// 分岐点から外へぶら下がる、誤りの枝だけでできた木
+        /// </summary>
+        /// <param name="A_節群">木の unitig (外へ向かう向き、根が先頭)</param>
+        /// <param name="A_道の頭">分岐点の向こうで最も深い道の、先頭の 2k-1 塩基 (深さを比べる相手)</param>
+        private sealed record 誤りの木(List<string> A_節群, string A_道の頭);
+
+        #endregion
+
         #region 定数
 
         /// <summary>
@@ -50,6 +62,11 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// </summary>
         public const int C_最大の回数 = 10;
 
+        /// <summary>
+        /// まとめて刈る誤りの枝の木の、unitig の数の上限
+        /// </summary>
+        public const int C_木の節の上限 = 8;
+
         #endregion
 
         #region 公開メソッド
@@ -61,26 +78,114 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <returns>枝を刈った後の unitig 群 (序数順)</returns>
         public static List<string> Get_先端を刈ったunitig群(TrustedKmerIndex p_索引)
         {
+            return Get_先端を刈ったunitig群(p_索引, new OriginalDepthMeter(p_索引, []), out _);
+        }
+
+        /// <summary>
+        /// 短い行き止まりの枝を刈り、読み誤りとみられる泡を潰しながら unitig を組み上げる
+        /// </summary>
+        /// <remarks>
+        /// 泡の入口や出口に枝が付いていると単純な泡に見えないので先に枝を刈り、
+        /// 泡を潰して unitig が繋がると新しく刈れる枝が出てくるので、どちらも変わらなくなるまで繰り返す。
+        /// </remarks>
+        /// <param name="p_索引">信頼できる k-mer 集合 (刈った k-mer はここから消える)</param>
+        /// <param name="p_深さ計">誤りの枝の木と泡の深さを測るもの (間引いたなら元のリードで数え直す)</param>
+        /// <param name="p_潰した泡">潰した泡</param>
+        /// <returns>枝を刈り泡を潰した後の unitig 群 (序数順)</returns>
+        public static List<string> Get_先端を刈ったunitig群(TrustedKmerIndex p_索引, OriginalDepthMeter p_深さ計, out List<潰した泡> p_潰した泡)
+        {
             var l_unitig群 = UnitigBuilder.Get_unitig群(p_索引);
+            p_潰した泡 = [];
             var l_刈った数 = 0;
             var l_見送った数 = 0;
             var l_回数 = 0;
-            while (l_回数 < C_最大の回数)
+            for (var l_泡の回 = 0; l_泡の回 < C_最大の回数; l_泡の回++)
             {
-                var (l_刈る枝, l_見送り) = Get_刈る枝(l_unitig群, p_索引);
-                l_見送った数 = l_見送り;
-                if (l_刈る枝.Count == 0)
+                while (l_回数 < C_最大の回数)
+                {
+                    var (l_刈る枝, l_見送り) = Get_刈る枝(l_unitig群, p_索引);
+                    l_見送った数 = l_見送り;
+                    if (l_刈る枝.Count == 0)
+                    {
+                        break;
+                    }
+
+                    foreach (var l_枝 in l_刈る枝)
+                    {
+                        V_除去_枝(p_索引, l_枝);
+                    }
+
+                    l_刈った数 += l_刈る枝.Count;
+                    l_回数++;
+                    l_unitig群 = UnitigBuilder.Get_unitig群(p_索引);
+                }
+
+                var l_木群 = Get_木の候補(l_unitig群, p_索引);
+                var l_泡の候補 = BubblePopper.Get_泡の候補(l_unitig群, p_索引);
+                if (l_木群.Count == 0 && l_泡の候補.Count == 0)
                 {
                     break;
                 }
 
-                foreach (var l_枝 in l_刈る枝)
+                // 深さの比は、間引く前の元のリードで数え直してから決める (間引くと誤りの枝が本道に近い深さに見える)
+                List<string> l_測る = [];
+                foreach (var l_木 in l_木群)
                 {
-                    V_除去_枝(p_索引, l_枝);
+                    l_測る.Add(l_木.A_道の頭);
+                    l_測る.AddRange(l_木.A_節群);
                 }
 
-                l_刈った数 += l_刈る枝.Count;
-                l_回数++;
+                foreach (var (l_道1, l_道2, _) in l_泡の候補)
+                {
+                    l_測る.Add(l_道1);
+                    l_測る.Add(l_道2);
+                }
+
+                var l_深さ群 = p_深さ計.Get_深さ群(l_測る);
+                var l_読む位置 = 0;
+                HashSet<string> l_消す = new(StringComparer.Ordinal);
+                foreach (var l_木 in l_木群)
+                {
+                    var l_道の深さ = l_深さ群[l_読む位置];
+                    var l_節の深さ = l_深さ群.Skip(l_読む位置 + 1).Take(l_木.A_節群.Count).ToList();
+                    l_読む位置 += 1 + l_木.A_節群.Count;
+
+                    // 浅いか、本道より浅くて片方の鎖のリードにほとんど出ない (決まった場所の読み誤り) なら刈る
+                    var l_Is刈る = l_節の深さ.All(x => x.A_合計 <= C_深さの比 * l_道の深さ.A_合計 || (x.A_合計 < l_道の深さ.A_合計 && x.Is片鎖に偏る(l_道の深さ)));
+                    if (l_Is刈る && l_木.A_節群.All(x => !l_消す.Contains(UnitigBuilder.Get_正規向き(x))))
+                    {
+                        foreach (var l_節 in l_木.A_節群)
+                        {
+                            _ = l_消す.Add(UnitigBuilder.Get_正規向き(l_節));
+                        }
+
+                        l_刈った数 += l_木.A_節群.Count;
+                    }
+                }
+
+                var l_泡群 = new List<潰した泡>();
+                foreach (var (l_道1, l_道2, l_種類) in l_泡の候補)
+                {
+                    var (l_深さ1, l_深さ2) = (l_深さ群[l_読む位置], l_深さ群[l_読む位置 + 1]);
+                    l_読む位置 += 2;
+                    if (BubblePopper.Get_潰す泡(l_道1, l_道2, l_種類, l_深さ1, l_深さ2) is { } l_泡 && !l_消す.Contains(UnitigBuilder.Get_正規向き(l_泡.A_残した道)) && l_消す.Add(UnitigBuilder.Get_正規向き(l_泡.A_浅い道)))
+                    {
+                        l_泡群.Add(l_泡);
+                        Logger.V_出力(メッセージID.泡を潰した, l_泡.A_種類, l_泡.A_残した道.Length, l_泡.A_浅い道.Length, l_泡.A_残した深さ, l_泡.A_消した深さ);
+                    }
+                }
+
+                if (l_消す.Count == 0)
+                {
+                    break;
+                }
+
+                foreach (var l_配列 in l_消す)
+                {
+                    V_除去_枝(p_索引, l_配列);
+                }
+
+                p_潰した泡.AddRange(l_泡群);
                 l_unitig群 = UnitigBuilder.Get_unitig群(p_索引);
             }
 
@@ -186,12 +291,164 @@ namespace Tsugiki.Cores.UnitigBuilding
         #region 内部メソッド
 
         /// <summary>
+        /// 誤りの枝の木の候補を集める (索引は変えない)
+        /// </summary>
+        /// <param name="p_unitig群">unitig 群</param>
+        /// <param name="p_索引">信頼できる k-mer 集合</param>
+        /// <returns>形の合う木 (深さはまだ見ていない)</returns>
+        private static List<誤りの木> Get_木の候補(IReadOnlyList<string> p_unitig群, TrustedKmerIndex p_索引)
+        {
+            var l_k長 = p_索引.A_k長;
+            var l_始まり = Get_始まりの表(p_unitig群, l_k長);
+            List<誤りの木> l_木群 = [];
+            foreach (var l_unitig in p_unitig群)
+            {
+                if (l_unitig.Length > (2 * l_k長) - 1 || CircularGenomeResolver.Is環に閉じる(l_unitig, l_k長))
+                {
+                    continue;
+                }
+
+                foreach (var l_根 in new[] { l_unitig, Util.V_逆相補(l_unitig), })
+                {
+                    if (Get_続き(l_始まり, l_根, l_k長).Count > 0 && Get_続き(l_始まり, Util.V_逆相補(l_根), l_k長).Count > 0 && Get_刈る木(l_始まり, l_根, p_索引) is { } l_木)
+                    {
+                        l_木群.Add(l_木);
+                        break;
+                    }
+                }
+            }
+
+            return l_木群;
+        }
+
+        /// <summary>
+        /// 分岐点から外へ向かう unitig の先が、誤りの枝だけでできた木 (枝の枝) の形なら、その木を返す (深さの比は呼び出し側で確かめる)
+        /// </summary>
+        /// <remarks>
+        /// 同じ場所の近くで読み誤りが重なると、行き止まりの枝が 2 本以上合流してから本道に入る。
+        /// 合流した先の unitig は行き止まりではないので 1 本ずつ刈る方法では刈れず、合流前の枝どうしで深さを比べてしまう。
+        /// 次をすべて満たすときだけ、木をまとめて刈る。
+        /// - 再合流がなく (どの節も親以外から入られず、同じ unitig が向きを変えて二度出ない)、葉がすべて行き止まり
+        /// - 分岐点から最も遠い葉まで 2k-1 塩基以下、節の数は C_木の節の上限 以下
+        /// - 木のどの節も、分岐点の向こうで最も深い道の C_深さの比 倍以下か、その道より浅く片方の鎖のリードにほとんど出ない
+        ///   (元のリードで測るため、呼び出し側で確かめる)
+        /// - その道が、最も長い葉より先まで続く (ゲノムの本当の端や被覆の途切れでは刈らない)
+        /// - どの葉も、その道と C_許す食い違い数 か所以内しか違わない (延びが C_配列を問わない延び 以下の葉は問わない)
+        /// </remarks>
+        /// <param name="p_始まり">始まりの表</param>
+        /// <param name="p_根">分岐点から外へ向かう unitig (行き止まりでないもの)</param>
+        /// <param name="p_索引">信頼できる k-mer 集合</param>
+        /// <returns>木の候補、形が合わなければ null</returns>
+        private static 誤りの木? Get_刈る木(Dictionary<string, List<string>> p_始まり, string p_根, TrustedKmerIndex p_索引)
+        {
+            var l_k長 = p_索引.A_k長;
+            var l_上限長 = (2 * l_k長) - 1;
+            if (p_根.Length > l_上限長)
+            {
+                return null;
+            }
+
+            var l_道 = Get_最も深い道(p_始まり, p_根, p_索引);
+            if (l_道 is null)
+            {
+                return null;
+            }
+
+            List<string> l_節群 = [];
+            List<string> l_葉群 = [];
+            HashSet<string> l_見た = new(StringComparer.Ordinal);
+            var l_積み = new Stack<(string A_節, string A_ここまで)>();
+            l_積み.Push((p_根, p_根));
+            while (l_積み.Count > 0)
+            {
+                var (l_節, l_ここまで) = l_積み.Pop();
+                if (l_ここまで.Length > l_上限長 || l_節群.Count >= C_木の節の上限 || !l_見た.Add(UnitigBuilder.Get_正規向き(l_節)))
+                {
+                    return null;
+                }
+
+                // 根以外は親からしか入られない (別の所から入られるなら再合流で、木ではない)
+                if (l_節群.Count > 0 && Get_続き(p_始まり, Util.V_逆相補(l_節), l_k長).Count != 1)
+                {
+                    return null;
+                }
+
+                l_節群.Add(l_節);
+                var l_続き = Get_続き(p_始まり, l_節, l_k長);
+                if (l_続き.Count == 0)
+                {
+                    l_葉群.Add(l_ここまで);
+                    continue;
+                }
+
+                foreach (var l_子 in l_続き)
+                {
+                    l_積み.Push((l_子, l_ここまで + l_子[(l_k長 - 1)..]));
+                }
+            }
+
+            if (l_見た.Contains(UnitigBuilder.Get_正規向き(l_道)))
+            {
+                return null;
+            }
+
+            var l_最も長い葉 = l_葉群.Max(x => x.Length);
+            if (!Is先まで続く(p_始まり, l_道, l_最も長い葉 + 1, l_k長))
+            {
+                return null;
+            }
+
+            foreach (var l_葉 in l_葉群)
+            {
+                if (l_葉.Length - (l_k長 - 1) <= C_配列を問わない延び)
+                {
+                    continue;
+                }
+
+                var l_延ばした道 = Get_延ばした道(p_始まり, l_道, l_葉.Length, l_k長);
+                if (l_延ばした道.Length < l_葉.Length || Get_食い違い数(l_葉, l_延ばした道, l_k長) > C_許す食い違い数)
+                {
+                    return null;
+                }
+            }
+
+            return new 誤りの木(l_節群, l_道[..Math.Min(l_道.Length, l_上限長)]);
+        }
+
+        /// <summary>
+        /// 道が、指定の長さより先まで続くか (分岐に出会えば続くとみなす)
+        /// </summary>
+        /// <param name="p_始まり">始まりの表</param>
+        /// <param name="p_道">分岐点から出る道</param>
+        /// <param name="p_長さ">続いてほしい長さ</param>
+        /// <param name="p_k長">k 長</param>
+        /// <returns>その長さまで行き止まらずに続くなら真</returns>
+        private static bool Is先まで続く(Dictionary<string, List<string>> p_始まり, string p_道, int p_長さ, int p_k長)
+        {
+            var l_長さ = p_道.Length;
+            var l_末尾 = p_道;
+            for (var l_回 = 0; l_長さ < p_長さ && l_回 < p_長さ; l_回++)
+            {
+                var l_続き = Get_続き(p_始まり, l_末尾, p_k長);
+                if (l_続き.Count != 1)
+                {
+                    return l_続き.Count > 1;
+                }
+
+                l_末尾 = l_続き[0];
+                l_長さ += l_末尾.Length - (p_k長 - 1);
+            }
+
+            return l_長さ >= p_長さ;
+        }
+
+        /// <summary>
         /// 始まりの k-1 塩基から、その塩基で始まる向きの unitig を引く表を作る
         /// </summary>
         /// <param name="p_unitig群">unitig 群</param>
         /// <param name="p_k長">k 長</param>
         /// <returns>始まりの k-1 塩基 → その向きの unitig</returns>
-        private static Dictionary<string, List<string>> Get_始まりの表(IReadOnlyList<string> p_unitig群, int p_k長)
+        internal static Dictionary<string, List<string>> Get_始まりの表(IReadOnlyList<string> p_unitig群, int p_k長)
         {
             var l_表 = new Dictionary<string, List<string>>(StringComparer.Ordinal);
             foreach (var l_unitig in p_unitig群)
@@ -222,7 +479,7 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <param name="p_配列">向きのついた unitig</param>
         /// <param name="p_k長">k 長</param>
         /// <returns>続く unitig (その向き)</returns>
-        private static List<string> Get_続き(Dictionary<string, List<string>> p_始まり, string p_配列, int p_k長)
+        internal static List<string> Get_続き(Dictionary<string, List<string>> p_始まり, string p_配列, int p_k長)
         {
             return p_始まり.TryGetValue(p_配列[^(p_k長 - 1)..], out var l_一覧) ? l_一覧 : [];
         }
@@ -311,7 +568,7 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <param name="p_配列">配列</param>
         /// <param name="p_長さ">見る長さ (配列より長ければ配列全体)</param>
         /// <returns>中央値</returns>
-        private static double Get_深さ(TrustedKmerIndex p_索引, string p_配列, int p_長さ)
+        internal static double Get_深さ(TrustedKmerIndex p_索引, string p_配列, int p_長さ)
         {
             var l_k長 = p_索引.A_k長;
             var l_塩基列 = Util.V_変換_塩基列(p_配列[..Math.Min(p_長さ, p_配列.Length)]);

@@ -17,6 +17,11 @@
         /// </summary>
         public 混入の判定? A_混入 { get; init; }
 
+        /// <summary>
+        /// 配列の中で、読み誤りとみて潰した泡の数
+        /// </summary>
+        public int A_潰した泡数 { get; init; }
+
         #endregion
     }
 }

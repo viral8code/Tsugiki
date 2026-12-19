@@ -279,6 +279,44 @@ namespace Tsugiki.Tests.Core.UnitigBuilding
             Assert.Equal(配列の形.環状, Assert.Single(l_結果).A_形);
         }
 
+        /// <summary>
+        /// 読み誤りの枝が 2 本合流してから本道に入る木は、合流前の枝どうしで比べず、木ごと刈る
+        /// </summary>
+        [Fact]
+        public void 誤りの枝の木をまとめて刈る()
+        {
+            var l_ゲノム = Get_乱数配列(C_ゲノム長, 31);
+            var (l_葉1, l_葉2) = Get_木の葉(l_ゲノム, C_分岐の位置);
+            using var l_索引 = this.Get_索引((l_ゲノム, C_本道の深さ), (l_葉1, C_枝の深さ), (l_葉2, C_枝の深さ));
+            Assert.True(UnitigBuilder.Get_unitig群(l_索引).Count > 3);
+            Assert.Equal([UnitigBuilder.Get_正規向き(l_ゲノム)], TipClipper.Get_先端を刈ったunitig群(l_索引));
+        }
+
+        /// <summary>
+        /// 本道が木の葉より手前で行き止まる所 (ゲノムの本当の端の近く) では、木を刈らない
+        /// </summary>
+        [Fact]
+        public void 本道が先で途切れる所の木は刈らない()
+        {
+            var l_ゲノム = Get_乱数配列(C_ゲノム長, 32);
+            var l_位置 = C_ゲノム長 - 4;
+            var l_根 = l_ゲノム[(l_位置 - C_k長 + 1)..l_位置] + Consts.塩基文字.First(x => x != l_ゲノム[l_位置]) + Get_乱数配列(4, 33);
+            using var l_索引 = this.Get_索引((l_ゲノム, C_本道の深さ), (l_根 + "A" + Get_乱数配列(4, 34), C_枝の深さ), (l_根 + "C" + Get_乱数配列(4, 35), C_枝の深さ));
+            Assert.True(TipClipper.Get_先端を刈ったunitig群(l_索引).Count > 1);
+        }
+
+        /// <summary>
+        /// 木の節が本道の半分より深ければ (鎖の偏りも分からなければ) 刈らない
+        /// </summary>
+        [Fact]
+        public void 深い木は刈らない()
+        {
+            var l_ゲノム = Get_乱数配列(C_ゲノム長, 36);
+            var (l_葉1, l_葉2) = Get_木の葉(l_ゲノム, C_分岐の位置);
+            using var l_索引 = this.Get_索引((l_ゲノム, C_本道の深さ), (l_葉1, 6), (l_葉2, 6));
+            Assert.True(TipClipper.Get_先端を刈ったunitig群(l_索引).Count > 1);
+        }
+
         #endregion
 
         #region 内部メソッド
@@ -307,6 +345,19 @@ namespace Tsugiki.Tests.Core.UnitigBuilding
         {
             var l_別塩基 = Consts.塩基文字.Where(x => x != p_ゲノム[p_位置]).ElementAt(p_何番目の別塩基);
             return p_ゲノム[(p_位置 - C_k長 + 1)..p_位置] + l_別塩基 + p_ゲノム[(p_位置 + 1)..(p_位置 + p_延び)];
+        }
+
+        /// <summary>
+        /// 位置 p_位置 で読み誤って本道を離れ、4 塩基先でさらに 2 通りに読み誤って分かれる木の、2 本の葉 (根を含む) を作る
+        /// </summary>
+        /// <param name="p_ゲノム">本道</param>
+        /// <param name="p_位置">最初に読み誤る位置</param>
+        /// <returns>2 本の葉</returns>
+        private static (string A_葉1, string A_葉2) Get_木の葉(string p_ゲノム, int p_位置)
+        {
+            var l_根 = p_ゲノム[(p_位置 - C_k長 + 1)..p_位置] + Consts.塩基文字.First(x => x != p_ゲノム[p_位置]) + p_ゲノム[(p_位置 + 1)..(p_位置 + 5)];
+            var l_別 = Consts.塩基文字.Where(x => x != p_ゲノム[p_位置 + 5]).ToArray();
+            return (l_根 + l_別[0] + p_ゲノム[(p_位置 + 6)..(p_位置 + 10)], l_根 + l_別[1] + p_ゲノム[(p_位置 + 6)..(p_位置 + 12)]);
         }
 
         /// <summary>
