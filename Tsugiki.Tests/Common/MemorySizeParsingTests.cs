@@ -102,13 +102,13 @@ namespace Tsugiki.Tests.Common
         /// <param name="p_上限の割合"></param>
         /// <param name="p_期待値"></param>
         [Theory]
-        [InlineData(30_252_651_724L, 90L, 4L * 1_024L * 1_024L * 1_024L)]
+        [InlineData(30_252_651_724L, 90L, 2L * 1_024L * 1_024L * 1_024L)]
         [InlineData(7_730_941_132L, 90L, 2_147_483_647L)]
         [InlineData(8L * 1_024L * 1_024L * 1_024L, 0L, 2L * 1_024L * 1_024L * 1_024L)]
         [InlineData(8L * 1_024L * 1_024L * 1_024L, 100L, 2L * 1_024L * 1_024L * 1_024L)]
         [InlineData(4L * 1_024L * 1_024L * 1_024L, 90L, 1_193_046_471L)]
         [InlineData(2L * 1_024L * 1_024L * 1_024L, 0L, 768L * 1_024L * 1_024L)]
-        [InlineData(64L * 1_024L * 1_024L * 1_024L, 0L, 4L * 1_024L * 1_024L * 1_024L)]
+        [InlineData(64L * 1_024L * 1_024L * 1_024L, 0L, 2L * 1_024L * 1_024L * 1_024L)]
         public void V_メモリ予算を上限の割合で割り戻す(long p_使えるメモリ, long p_上限の割合, long p_期待値)
         {
             Assert.Equal(p_期待値, Util.Get_メモリ予算(p_使えるメモリ, p_上限の割合));

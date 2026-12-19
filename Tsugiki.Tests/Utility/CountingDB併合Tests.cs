@@ -85,6 +85,33 @@ namespace Tsugiki.Tests.Utility
         }
 
         /// <summary>
+        /// 作業ディレクトリがまだなくても、メモリ予算を超えた分を途中のファイルに吐き出せる (予算の小さい機械で落ちていた)
+        /// </summary>
+        [Fact]
+        public void V_作業ディレクトリがなくても吐き出せる()
+        {
+            ConfigurationManager.A_実行時引数 = new Parameters
+            {
+                A_k長 = 21,
+                A_スレッド数 = 1,
+                A_メモリ予算 = C_項目_1M
+            };
+            var l_置き場所 = Path.Combine(this._作業ディレクトリ, "まだない");
+            var l_度数分布 = new Dictionary<ulong, long>();
+            using (var l_数え = new CountingDB(l_置き場所, 21))
+            {
+                for (var l_登録 = 0; l_登録 < 60_000; l_登録++)
+                {
+                    l_数え.V_登録_値((0, (UInt128)(ulong)(l_登録 % 20_000)));
+                }
+
+                l_数え.V_走査_統合(x => l_度数分布[x] = l_度数分布.GetValueOrDefault(x) + 1L);
+            }
+
+            Assert.Equal(20_000L, l_度数分布[3UL]);
+        }
+
+        /// <summary>
         /// 途中のファイルが無ければ、まとめた件はメモリに置き、作業ディレクトリにファイルを書かない
         /// </summary>
         /// <param name="p_k長"></param>

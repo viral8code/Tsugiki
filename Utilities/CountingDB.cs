@@ -166,6 +166,9 @@ namespace Tsugiki.Utilities
             this._比較器 = new();
             this._等価比較器 = new();
             this._一時ディレクトリ = p_一時ディレクトリ;
+
+            // メモリ予算を超えて途中のファイルに吐き出すときの置き場所 (予算の小さい機械で初めて使われるので、ここで必ず作る)
+            _ = Directory.CreateDirectory(p_一時ディレクトリ);
             this._k長 = p_k長;
             this._パック長 = (this._k長 + 3) / 4;
             this._引く鍵 = new byte[this._パック長];
