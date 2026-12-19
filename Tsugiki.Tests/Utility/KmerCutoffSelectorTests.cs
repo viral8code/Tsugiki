@@ -170,9 +170,49 @@ namespace Tsugiki.Tests.Utility
             Assert.Equal(10UL, KmerCutoffSelector.Get_谷で補正したカットオフ(10UL, null));
         }
 
+        /// <summary>
+        /// 1 回しか出ない k-mer がほとんどなければ、カットオフを下限まで下げる (誤りのないデータで山の裾を切らない)
+        /// </summary>
+        [Fact]
+        public void V_誤りの群れがなければカットオフを下限まで下げる()
+        {
+            var l_ヒストグラム = Get_山だけのヒストグラム();
+            l_ヒストグラム[1UL] = 3L;
+            Assert.Equal(KmerHistogram.C_推奨カットオフの下限, KmerCutoffSelector.Get_誤りの群れがないときのカットオフ(l_ヒストグラム, 30UL));
+        }
+
+        /// <summary>
+        /// 1 回しか出ない k-mer がゲノムサイズに比べて多ければ、カットオフはそのまま
+        /// </summary>
+        [Fact]
+        public void V_誤りの群れがあればカットオフはそのまま()
+        {
+            var l_ヒストグラム = Get_山だけのヒストグラム();
+            l_ヒストグラム[1UL] = 500_000L;
+            l_ヒストグラム[2UL] = 60_000L;
+            l_ヒストグラム[3UL] = 8_000L;
+            Assert.Equal(30UL, KmerCutoffSelector.Get_誤りの群れがないときのカットオフ(l_ヒストグラム, 30UL));
+        }
+
         #endregion
 
         #region 内部メソッド
+
+        /// <summary>
+        /// 深さ 50 前後の山だけのヒストグラム (ゲノム 4 万種類ほど)
+        /// </summary>
+        /// <returns>出現回数ごとの k-mer 種類数</returns>
+        private static Dictionary<ulong, long> Get_山だけのヒストグラム()
+        {
+            var l_ヒストグラム = new Dictionary<ulong, long>();
+            for (var l_出現回数 = 20UL; l_出現回数 <= 80UL; l_出現回数++)
+            {
+                var l_ずれ = ((double)l_出現回数 - 50D) / 8D;
+                l_ヒストグラム[l_出現回数] = (long)(5_000D * Math.Exp(-0.5D * l_ずれ * l_ずれ));
+            }
+
+            return l_ヒストグラム;
+        }
 
         /// <summary>
         /// 上のスペクトルの形どおりに k-mer を登録したインデックスを作る

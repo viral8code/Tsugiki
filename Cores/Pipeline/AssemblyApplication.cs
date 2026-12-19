@@ -4,6 +4,7 @@ using Tsugiki.Cores.Preprocessing;
 using Tsugiki.Cores.UnitigBuilding;
 using Tsugiki.IO;
 using Tsugiki.Models.Foundation;
+using Tsugiki.Models.UnitigBuilding;
 using Tsugiki.Utilities;
 
 namespace Tsugiki.Cores.Pipeline
@@ -44,6 +45,16 @@ namespace Tsugiki.Cores.Pipeline
         /// k-mer を数える作業ディレクトリ名
         /// </summary>
         private const string C_kmer作業ディレクトリ名 = "kmer";
+
+        /// <summary>
+        /// 間引いたリードを置くディレクトリ名
+        /// </summary>
+        private const string C_間引いたリードの置き場所名 = "thinned";
+
+        /// <summary>
+        /// 間引いたリードの k-mer を数える作業ディレクトリ名
+        /// </summary>
+        private const string C_間引いた後のkmer作業ディレクトリ名 = "kmer_thinned";
 
         #endregion
 
@@ -192,7 +203,7 @@ namespace Tsugiki.Cores.Pipeline
         }
 
         /// <summary>
-        /// k-mer を数えてカットオフを決め、unitig を組み上げて FASTA に書き出す
+        /// k-mer を数えてカットオフを決め、unitig を組み上げ、環の形を決めて FASTA に書き出す
         /// </summary>
         /// <param name="p_引数">実行時引数</param>
         /// <param name="p_一時ディレクトリ">一時ディレクトリ (出力先)</param>
@@ -200,7 +211,7 @@ namespace Tsugiki.Cores.Pipeline
         private static void V_書き出し_unitig(Parameters p_引数, string p_一時ディレクトリ, int? p_リード長)
         {
             Logger.V_出力(メッセージID.kmerインデックス構築開始);
-            using var l_kmerインデックス = KmerCounting.Get_カットオフを決めた索引_リードペア(Path.Combine(p_一時ディレクトリ, C_kmer作業ディレクトリ名), p_引数.A_k長, p_引数, p_Is進行状況出力: true);
+            using var l_kmerインデックス = Get_組み上げに使う索引(p_引数, p_一時ディレクトリ, out var l_ファイル群);
             Logger.V_出力_タイムスタンプ();
             Logger.V_出力(メッセージID.kmerカットオフ適用);
             using (new StageTimer($"cutoff k={p_引数.A_k長}"))
@@ -213,16 +224,71 @@ namespace Tsugiki.Cores.Pipeline
             Logger.V_出力_タイムスタンプ();
             Logger.V_出力(メッセージID.Unitig構築開始);
             var l_unitig群 = UnitigBuilder.Get_unitig群(l_kmerインデックス);
+            List<形を決めた配列> l_配列群;
+            using (new StageTimer("topology"))
+            {
+                l_配列群 = CircularGenomeResolver.Get_形を決めた配列群(l_unitig群, l_kmerインデックス, l_ファイル群);
+            }
+
             var l_出力パス = Path.Combine(p_一時ディレクトリ, Consts.Unitigファイル名);
             using (var l_書き込み = new FastaWriter(l_出力パス))
             {
-                for (var l_番号 = 0; l_番号 < l_unitig群.Count; l_番号++)
+                for (var l_番号 = 0; l_番号 < l_配列群.Count; l_番号++)
                 {
-                    l_書き込み.V_書き込み(l_番号 + 1, l_unitig群[l_番号]);
+                    l_書き込み.V_書き込み(Get_見出し(l_番号 + 1, l_配列群[l_番号]), l_配列群[l_番号].A_配列);
                 }
             }
 
-            Logger.V_出力(メッセージID.Unitigを書き出した, l_unitig群.Count, l_出力パス);
+            Logger.V_出力(メッセージID.Unitigを書き出した, l_配列群.Count, l_出力パス);
+        }
+
+        /// <summary>
+        /// k-mer を数えてカットオフを決めた索引を作る (深さが目標を大きく超えるなら、リードを間引いて数え直す)
+        /// </summary>
+        /// <param name="p_引数">実行時引数</param>
+        /// <param name="p_一時ディレクトリ">一時ディレクトリ</param>
+        /// <param name="p_ファイル群">組み上げに使うリードのファイル (間引いたらそのファイル)</param>
+        /// <returns>カットオフを決めた (まだ掛けていない) 索引</returns>
+        private static TrustedKmerIndex Get_組み上げに使う索引(Parameters p_引数, string p_一時ディレクトリ, out List<(string A_パス, int A_Phredオフセット)> p_ファイル群)
+        {
+            var l_索引 = KmerCounting.Get_カットオフを決めた索引_リードペア(Path.Combine(p_一時ディレクトリ, C_kmer作業ディレクトリ名), p_引数.A_k長, p_引数, p_Is進行状況出力: true);
+            p_ファイル群 = KmerCounting.Get_ファイル群(p_引数);
+            var l_深さ = ReadNormalizer.Get_深さの見積り(l_索引.Get_出現回数ヒストグラム());
+            if (!ReadNormalizer.Is間引く(l_深さ, p_引数.A_間引き深さ))
+            {
+                return l_索引;
+            }
+
+            long l_残した数;
+            long l_総数;
+            using (l_索引)
+            using (new StageTimer($"thinning k={p_引数.A_k長}"))
+            {
+                l_索引.V_適用_カットオフ(KmerCounting.C_門を使うカットオフの下限);
+                p_ファイル群 = ReadNormalizer.Get_間引いたファイル群(p_引数, l_索引, Path.Combine(p_一時ディレクトリ, C_間引いたリードの置き場所名), p_引数.A_間引き深さ, out l_残した数, out l_総数);
+            }
+
+            Logger.V_出力(メッセージID.深さを間引いた, l_深さ, p_引数.A_間引き深さ, l_残した数, l_総数);
+            return KmerCounting.Get_カットオフを決めた索引(Path.Combine(p_一時ディレクトリ, C_間引いた後のkmer作業ディレクトリ名), p_引数.A_k長, p_ファイル群, p_引数);
+        }
+
+        /// <summary>
+        /// FASTA の見出しを作る (番号・長さ・形)
+        /// </summary>
+        /// <param name="p_番号">1 から始まる番号</param>
+        /// <param name="p_配列">形を決めた配列</param>
+        /// <returns>見出し ('>' は含まない)</returns>
+        public static string Get_見出し(int p_番号, 形を決めた配列 p_配列)
+        {
+            var l_見出し = FormattableString.Invariant($"{p_番号} length={p_配列.A_配列.Length}");
+            return p_配列.A_形 switch
+            {
+                配列の形.環状 => l_見出し + " circular=true",
+                配列の形.末端反復 => l_見出し + FormattableString.Invariant($" topology=linear terminal_repeat={p_配列.A_末端反復長}"),
+                配列の形.線状 => l_見出し + " topology=linear",
+                配列の形.保留 => l_見出し + " topology=unresolved",
+                _ => l_見出し,
+            };
         }
 
         /// <summary>
@@ -231,7 +297,7 @@ namespace Tsugiki.Cores.Pipeline
         /// <param name="p_一時ディレクトリ">一時ディレクトリ</param>
         private static void V_削除_中間ファイル(string p_一時ディレクトリ)
         {
-            foreach (var l_名前 in new[] { C_kmer作業ディレクトリ名, C_塩基列控えの置き場所名, })
+            foreach (var l_名前 in new[] { C_kmer作業ディレクトリ名, C_塩基列控えの置き場所名, C_間引いたリードの置き場所名, C_間引いた後のkmer作業ディレクトリ名, })
             {
                 var l_パス = Path.Combine(p_一時ディレクトリ, l_名前);
                 if (Directory.Exists(l_パス))

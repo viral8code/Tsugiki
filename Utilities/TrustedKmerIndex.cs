@@ -395,6 +395,27 @@ namespace Tsugiki.Utilities
         }
 
         /// <summary>
+        /// 正規形のパック値から kmer の出現回数 (カバレッジ) を返す (k &lt;= 128)、信頼 k-mer でなければ 0
+        /// </summary>
+        /// <param name="p_上位">正規形の上位 128 ビット</param>
+        /// <param name="p_下位">正規形の下位 128 ビット</param>
+        /// <returns></returns>
+        public ulong Get_カバレッジ_正規形(UInt128 p_上位, UInt128 p_下位)
+        {
+            return this._Is小経路使用 ? this.Get_信頼カバレッジ_小((ulong)p_下位) : this._Is中経路使用 ? this.Get_信頼カバレッジ_中(p_下位) : this.Get_信頼カバレッジ_長((p_上位, p_下位));
+        }
+
+        /// <summary>
+        /// 正準キーから kmer の出現回数 (カバレッジ) を返す (k &gt; 128)、信頼 k-mer でなければ 0
+        /// </summary>
+        /// <param name="p_正規形">正準キー</param>
+        /// <returns></returns>
+        public ulong Get_カバレッジ_正規形(KmerKey p_正規形)
+        {
+            return this._信頼kmer_大!.GetValueOrDefault(p_正規形, 0UL);
+        }
+
+        /// <summary>
         /// カットオフ未満で控えた k-mer の出現回数を返す
         /// </summary>
         /// <param name="p_kmer"></param>

@@ -106,6 +106,17 @@ namespace Tsugiki.Tests.IO
         }
 
         /// <summary>
+        /// 間引きの深さを読み、指定しなければ既定値、0 なら間引かない
+        /// </summary>
+        [Fact]
+        public void V_間引きの深さを読む()
+        {
+            Assert.Equal(Consts.間引き深さの既定値, ArgumentsReader.Get_実行時引数([Consts.引数キー.シングルのパス, this._ダミーリードパス[0]]).A_間引き深さ);
+            Assert.Equal(300UL, ArgumentsReader.Get_実行時引数([Consts.引数キー.シングルのパス, this._ダミーリードパス[0], Consts.引数キー.間引き深さ, "300"]).A_間引き深さ);
+            Assert.Equal(0UL, ArgumentsReader.Get_実行時引数([Consts.引数キー.シングルのパス, this._ダミーリードパス[0], Consts.引数キー.間引き深さ, "0"]).A_間引き深さ);
+        }
+
+        /// <summary>
         /// ヘルプは受け付ける指定だけを並べる
         /// </summary>
         [Fact]

@@ -53,6 +53,11 @@
         public const int クオリティカットオフの既定値 = 1;
 
         /// <summary>
+        /// リードを間引くときに残す k-mer の深さの既定値
+        /// </summary>
+        public const ulong 間引き深さの既定値 = 100UL;
+
+        /// <summary>
         /// 一時ディレクトリの既定値
         /// </summary>
         public const string 一時ディレクトリの既定値 = "temp";
@@ -137,6 +142,11 @@
             /// クオリティカットオフ
             /// </summary>
             public const string クオリティカットオフ = "-q";
+
+            /// <summary>
+            /// リードを間引くときに残す k-mer の深さ
+            /// </summary>
+            public const string 間引き深さ = "-nd";
 
             /// <summary>
             /// ヘルプ

@@ -77,6 +77,13 @@ namespace Tsugiki.Commons
             [メッセージID.ヘルプ_ヘルプ] = "Display usage information and exit",
             [メッセージID.ヘルプ_オンメモリ] = "Keep intermediate reads and k-mer counting runs in memory instead of on disk; uses more memory, cannot be combined with -mem (default: false)",
             [メッセージID.分岐のない閉路] = "[Info] Recovered {0} unbranched closed loop(s) missed by standard entry criteria",
+            [メッセージID.ヘルプ_間引き深さ] = "When the k-mer depth is far above this value, thin the reads so that each region keeps about this depth; 0 turns thinning off (default: {0})",
+            [メッセージID.深さを間引いた] = "[Info] Estimated k-mer depth {0}x is far above {1}x, so reads were thinned: kept {2:N0} of {3:N0} read(s) or pair(s)",
+            [メッセージID.kmerカットオフ_誤りが少ない] = "[Info] Only {0:N0} k-mer(s) appear once (under {1}% of the estimated genome size), so there is no error population to cut away; the k-mer cutoff is lowered to {2}",
+            [メッセージID.環状と判定] = "[Info] {0} contig(s) close into a circle with no pile-up of read starts at fixed ends; written as circular",
+            [メッセージID.末端反復と判定] = "[Info] Contig {0} closes into a circle, but read starts pile up at both ends of a {1} bp stretch; written as a linear genome with a {1} bp direct terminal repeat",
+            [メッセージID.末端で切った] = "[Info] Contig {0} closes into a circle, but read starts pile up at one point from both sides; written as a linear genome cut there",
+            [メッセージID.環の判定保留] = "[Info] Contig {0} closes into a circle, but the pile-ups of read starts do not fit a terminal repeat; written as one turn without calling it circular",
             [メッセージID.ヘルプ_ログ水準] = "Console log verbosity level (default: {0}); full log is always saved to {1} in temp directory",
         };
 
@@ -148,6 +155,13 @@ namespace Tsugiki.Commons
             [メッセージID.ヘルプ_ヘルプ] = "ヘルプメッセージを表示して終了",
             [メッセージID.ヘルプ_オンメモリ] = "中間のリードと k-mer 計数の途中結果をディスクではなくメモリに置く。メモリ使用量は増える。-mem とは併用できない (デフォルト: false)",
             [メッセージID.分岐のない閉路] = "[Info] 通常のエントリ条件で取得できない分岐のない閉路 {0} 個を回収",
+            [メッセージID.ヘルプ_間引き深さ] = "k-mer の深さがこの値を大きく超えるとき、どの領域もおよそこの深さになるようにリードを間引く。0 で間引かない (デフォルト: {0})",
+            [メッセージID.深さを間引いた] = "[Info] 推定 k-mer 深さ {0}x が {1}x を大きく超えるため、リードを間引いた: {3:N0} 本 (組) のうち {2:N0} 本 (組) を残した",
+            [メッセージID.kmerカットオフ_誤りが少ない] = "[Info] 1 回しか出ない k-mer が {0:N0} 種類 (推定ゲノムサイズの {1}% 未満) と少なく、切り分ける誤りの群れがないため、k-mer カットオフを {2} に下げた",
+            [メッセージID.環状と判定] = "[Info] 環に閉じ、決まった端にリードの始まりが積み上がらない contig を {0} 本、環状として書き出した",
+            [メッセージID.末端反復と判定] = "[Info] contig {0} は環に閉じるが、{1} bp の区間の両端にリードの始まりが積み上がるため、{1} bp の末端反復を持つ線状ゲノムとして書き出した",
+            [メッセージID.末端で切った] = "[Info] contig {0} は環に閉じるが、一点の両側からリードの始まりが積み上がるため、そこで切った線状ゲノムとして書き出した",
+            [メッセージID.環の判定保留] = "[Info] contig {0} は環に閉じるが、リードの始まりの積み上がりが末端反復の形に合わないため、環状とは書かずに 1 周ぶんを書き出した",
             [メッセージID.ヘルプ_ログ水準] = "コンソールへのログ出力詳細度 (デフォルト: {0})。一時ディレクトリの {1} には常時全ログを保存",
         };
 
@@ -219,6 +233,13 @@ namespace Tsugiki.Commons
             [メッセージID.ヘルプ_ヘルプ] = "显示此帮助信息并退出",
             [メッセージID.ヘルプ_オンメモリ] = "将中间 reads 和 k-mer 计数的中间结果保存在内存而非磁盘中；内存用量会增加，不能与 -mem 同时使用 (默认：false)",
             [メッセージID.分岐のない閉路] = "[Info] 已找回常规入口条件未覆盖的无分支闭环 {0} 个",
+            [メッセージID.ヘルプ_間引き深さ] = "当 k-mer 深度远超此值时，抽稀 reads，使各区域大致保留此深度；0 表示不抽稀 (默认：{0})",
+            [メッセージID.深さを間引いた] = "[Info] 估计 k-mer 深度 {0}x 远超 {1}x，已抽稀 reads：{3:N0} 条 (对) 中保留 {2:N0} 条 (对)",
+            [メッセージID.kmerカットオフ_誤りが少ない] = "[Info] 仅出现一次的 k-mer 只有 {0:N0} 种 (不到估计基因组大小的 {1}%)，没有需要切除的错误群体，因此将 k-mer 截断值降至 {2}",
+            [メッセージID.環状と判定] = "[Info] {0} 条 contig 闭合成环，且 read 起点未在固定末端堆积；已按环状输出",
+            [メッセージID.末端反復と判定] = "[Info] contig {0} 虽闭合成环，但 read 起点堆积在一段 {1} bp 区间的两端；已按带 {1} bp 末端正向重复的线状基因组输出",
+            [メッセージID.末端で切った] = "[Info] contig {0} 虽闭合成环，但 read 起点从两侧堆积于同一点；已在该处切开，按线状基因组输出",
+            [メッセージID.環の判定保留] = "[Info] contig {0} 虽闭合成环，但 read 起点的堆积不符合末端重复的形态；不标为环状，仅输出一周",
             [メッセージID.ヘルプ_ログ水準] = "控制台日志详细程度 (默认：{0})；临时目录中的 {1} 始终保留完整日志",
         };
 

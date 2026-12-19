@@ -63,6 +63,9 @@ namespace Tsugiki.IO
                         case Consts.引数キー.クオリティカットオフ:
                             l_引数.A_クオリティカットオフ = int.Parse(p_引数列[l_位置++]);
                             break;
+                        case Consts.引数キー.間引き深さ:
+                            l_引数.A_間引き深さ = ulong.Parse(p_引数列[l_位置++]);
+                            break;
                         case Consts.引数キー.メモリ予算:
                             l_引数.A_メモリ予算 = p_引数列[l_位置++];
                             break;

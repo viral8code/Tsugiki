@@ -60,6 +60,11 @@ namespace Tsugiki.Models.Foundation
         private const string C_メモリ上限なしの表示 = "none";
 
         /// <summary>
+        /// 間引かないときの表示
+        /// </summary>
+        private const string C_間引かない表示 = "off";
+
+        /// <summary>
         /// パスの一覧の区切り
         /// </summary>
         private const string C_パス一覧の区切り = ",";
@@ -306,6 +311,11 @@ namespace Tsugiki.Models.Foundation
         public int A_クオリティカットオフ { get; set; } = Consts.クオリティカットオフの既定値;
 
         /// <summary>
+        /// リードを間引くときに残す k-mer の深さ (0 なら間引かない)
+        /// </summary>
+        public ulong A_間引き深さ { get; set; } = Consts.間引き深さの既定値;
+
+        /// <summary>
         /// k-mer カウント時にメモリ上へ保持するカウントの総量 (バイト)
         /// </summary>
         public long A_メモリ予算バイト数 { get; private set; } = Util.Get_既定のメモリ予算();
@@ -497,6 +507,7 @@ namespace Tsugiki.Models.Foundation
                 kmer cutoff: {this.A_kmerカットオフ}
                 phred: {(this._Phredオフセット群.Count > 1 ? string.Join(C_項目区切り, this._Phredオフセット群) : this.A_Phredオフセット.ToString())}
                 quality cutoff: {this.A_クオリティカットオフ}
+                depth thinning target: {(this.A_間引き深さ == 0UL ? C_間引かない表示 : this.A_間引き深さ.ToString(System.Globalization.CultureInfo.InvariantCulture))}
                 {(this.A_Isオンメモリ ? C_オンメモリのメモリ予算の見出し : C_メモリ予算の見出し)}: {this.A_メモリ予算}
                 {C_メモリ上限の見出し}: {this.A_メモリ上限 ?? C_メモリ上限なしの表示}
                 keep intermediate data in memory : {this.A_Isオンメモリ}
