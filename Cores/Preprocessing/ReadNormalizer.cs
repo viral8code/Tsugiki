@@ -38,6 +38,16 @@ namespace Tsugiki.Cores.Preprocessing
         public const ulong C_確かなkmerの割合 = 10UL;
 
         /// <summary>
+        /// 深さの見積りで、誤りの裾と本物の山の間の谷とみなすのに要る、谷の先の山の延べ数の倍率
+        /// </summary>
+        public const double C_谷と山の比 = 2D;
+
+        /// <summary>
+        /// 深さの見積りで、谷から上だけの中央値を使うのに要る、谷から上の延べ数の割合
+        /// </summary>
+        public const double C_谷より上の割合の下限 = 0.1D;
+
+        /// <summary>
         /// 深さを見積もるときに引く k-mer の間隔 (隣り合う k-mer はほとんど同じ回数なので、間を空けて引いても見積りは変わらない)
         /// </summary>
         public const int C_引くkmerの間隔 = 4;
@@ -69,27 +79,24 @@ namespace Tsugiki.Cores.Preprocessing
         /// <remarks>
         /// 山の位置を探す方法は走査の上限 (1 万回) を超える深さで使えなくなるので、上限のない見積もりを使う。
         /// 延べ数で重みを付けると、数の多い誤りの k-mer (出現回数は小さい) にほとんど引っ張られない。
+        /// ただし誤りの延べ数が本物を上回るデータ (アダプターの読み抜けや逆転写の誤りが多い、数千倍の RNA ウイルス) では、
+        /// 中央値が誤りの側に落ちて深さを桁違いに低く見て、間引かれずに組めなくなる (インフルエンザ PR8 の ERR2096902 で 6 倍と見た)。
+        /// そこで延べ数を出現回数の 2 の冪ごとの区間にまとめ、浅い側から減っていく誤りの裾が、ふたたび増えて本物の山になる谷を探す。
+        /// 谷の先の山が谷の C_谷と山の比 倍以上あり、谷から上の延べ数が全体の C_谷より上の割合の下限 以上なら、谷から上だけの重み付き中央値も求め、大きいほうを見積りとする。
         /// </remarks>
         public static ulong Get_深さの見積り(IReadOnlyDictionary<ulong, long> p_ヒストグラム)
         {
             var l_対象 = p_ヒストグラム.Where(static x => x.Key >= 2UL && x.Value > 0L).OrderBy(static x => x.Key).ToList();
-            var l_延べ数の総和 = l_対象.Sum(static x => (double)x.Key * x.Value);
-            if (l_延べ数の総和 <= 0D)
+            var l_全体 = Get_重み付き中央値(l_対象);
+            if (Get_谷の出現回数(l_対象) is not { } l_谷)
             {
-                return 0UL;
+                return l_全体;
             }
 
-            var l_累積 = 0D;
-            foreach (var (l_出現回数, l_頻度) in l_対象)
-            {
-                l_累積 += (double)l_出現回数 * l_頻度;
-                if (l_累積 * 2D >= l_延べ数の総和)
-                {
-                    return l_出現回数;
-                }
-            }
-
-            return l_対象[^1].Key;
+            var l_谷より上 = l_対象.Where(x => x.Key >= l_谷).ToList();
+            var l_全体の延べ数 = l_対象.Sum(static x => (double)x.Key * x.Value);
+            var l_谷より上の延べ数 = l_谷より上.Sum(static x => (double)x.Key * x.Value);
+            return l_谷より上の延べ数 >= C_谷より上の割合の下限 * l_全体の延べ数 ? Math.Max(l_全体, Get_重み付き中央値(l_谷より上)) : l_全体;
         }
 
         /// <summary>
@@ -228,6 +235,65 @@ namespace Tsugiki.Cores.Preprocessing
         #endregion
 
         #region 内部メソッド
+
+        /// <summary>
+        /// 延べ数で重みを付けた出現回数の中央値
+        /// </summary>
+        /// <param name="p_対象">出現回数の小さい順に並べた (出現回数, 種類数)</param>
+        /// <returns>中央値、なければ 0</returns>
+        private static ulong Get_重み付き中央値(IReadOnlyList<KeyValuePair<ulong, long>> p_対象)
+        {
+            var l_延べ数の総和 = p_対象.Sum(static x => (double)x.Key * x.Value);
+            if (l_延べ数の総和 <= 0D)
+            {
+                return 0UL;
+            }
+
+            var l_累積 = 0D;
+            foreach (var (l_出現回数, l_頻度) in p_対象)
+            {
+                l_累積 += (double)l_出現回数 * l_頻度;
+                if (l_累積 * 2D >= l_延べ数の総和)
+                {
+                    return l_出現回数;
+                }
+            }
+
+            return p_対象[^1].Key;
+        }
+
+        /// <summary>
+        /// 延べ数を出現回数の 2 の冪ごとの区間にまとめ、誤りの裾と本物の山の間の谷を探す
+        /// </summary>
+        /// <param name="p_対象">出現回数の小さい順に並べた (出現回数, 種類数)</param>
+        /// <returns>谷の区間の下端の出現回数、谷がなければ null</returns>
+        private static ulong? Get_谷の出現回数(IReadOnlyList<KeyValuePair<ulong, long>> p_対象)
+        {
+            var l_区間 = new SortedDictionary<int, double>();
+            foreach (var (l_出現回数, l_頻度) in p_対象)
+            {
+                var l_番号 = 63 - System.Numerics.BitOperations.LeadingZeroCount(l_出現回数);
+                l_区間[l_番号] = l_区間.GetValueOrDefault(l_番号) + ((double)l_出現回数 * l_頻度);
+            }
+
+            var l_番号群 = l_区間.Keys.ToList();
+            for (var l_位置 = 0; l_位置 + 1 < l_番号群.Count; l_位置++)
+            {
+                var l_ここ = l_区間[l_番号群[l_位置]];
+                if (l_ここ >= l_区間[l_番号群[l_位置 + 1]])
+                {
+                    continue;
+                }
+
+                var l_山 = l_番号群.Skip(l_位置 + 1).Max(x => l_区間[x]);
+                if (l_山 >= C_谷と山の比 * l_ここ)
+                {
+                    return 1UL << l_番号群[l_位置];
+                }
+            }
+
+            return null;
+        }
 
         /// <summary>
         /// 通し番号から [0, 1) の一様乱数を作る (splitmix64)

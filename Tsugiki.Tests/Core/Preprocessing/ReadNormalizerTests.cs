@@ -43,6 +43,40 @@ namespace Tsugiki.Tests.Core.Preprocessing
         }
 
         /// <summary>
+        /// 誤りの延べ数が本物を上回っても、誤りの裾と本物の山の間に谷があれば、谷から上で深さを見積もる
+        /// </summary>
+        [Fact]
+        public void Get_深さの見積り_誤りが多くても谷から上で見積もる()
+        {
+            // インフルエンザ PR8 の ERR2096902 (数千倍、誤りの延べ数が本物の 2 倍ほど) の形をまねる
+            var l_ヒストグラム = new Dictionary<ulong, long>
+            {
+                [2UL] = 15_000_000L,
+                [4UL] = 2_000_000L,
+                [8UL] = 400_000L,
+                [16UL] = 130_000L,
+                [64UL] = 25_000L,
+                [256UL] = 6_000L,
+                [1_000UL] = 4_000L,
+                [2_500UL] = 3_000L,
+                [5_000UL] = 1_000L,
+            };
+
+            var l_深さ = ReadNormalizer.Get_深さの見積り(l_ヒストグラム);
+            Assert.InRange(l_深さ, 1_000UL, 5_000UL);
+        }
+
+        /// <summary>
+        /// 谷のない (誤りの裾がそのまま減っていく) ヒストグラムでは、これまでどおり全体の中央値で見積もる
+        /// </summary>
+        [Fact]
+        public void Get_深さの見積り_谷がなければ全体の中央値()
+        {
+            var l_ヒストグラム = new Dictionary<ulong, long> { [2UL] = 1_000L, [3UL] = 500L, [5UL] = 100L, [9UL] = 10L, };
+            Assert.Equal(3UL, ReadNormalizer.Get_深さの見積り(l_ヒストグラム));
+        }
+
+        /// <summary>
         /// 数える k-mer がなければ深さは 0
         /// </summary>
         [Fact]

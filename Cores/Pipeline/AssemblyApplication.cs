@@ -232,7 +232,8 @@ namespace Tsugiki.Cores.Pipeline
             using (new StageTimer("topology"))
             {
                 // 深さは間引く前のリードで測る (間引いたリードでは深さが目標へ揃い、末端反復の段差も混入の浅さも見えなくなる)
-                l_配列群 = CircularGenomeResolver.Get_形を決めた配列群(l_unitig群, l_kmerインデックス, KmerCounting.Get_ファイル群(p_引数));
+                var l_元のファイル群 = KmerCounting.Get_ファイル群(p_引数);
+                l_配列群 = CircularGenomeResolver.Get_形を決めた配列群(l_unitig群, l_kmerインデックス, l_元のファイル群, Tn5Sniffer.IsTn5(l_元のファイル群.Select(static x => x.A_パス)));
             }
 
             l_配列群 = [.. l_配列群.Select(x => x with { A_潰した泡数 = Get_潰した泡の数(x, l_潰した泡, p_引数.A_k長) })];

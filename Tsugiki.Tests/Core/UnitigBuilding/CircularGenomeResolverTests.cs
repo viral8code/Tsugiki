@@ -109,6 +109,31 @@ namespace Tsugiki.Tests.Core.UnitigBuilding
         }
 
         /// <summary>
+        /// 分子の端が残らない (Tn5 の) ライブラリでは、両鎖とも積み上がりがなくても環状とは書かずに保留する
+        /// </summary>
+        [Fact]
+        public void Get_形を決めた環の全体_端の消えるライブラリなら保留()
+        {
+            var l_始まり = new リードの始まり(Get_平ら(), Get_平ら(), [.. Enumerable.Repeat(true, C_周長)]);
+            Assert.Equal(配列の形.環状, CircularGenomeResolver.Get_形を決めた環の全体(Get_本体(), l_始まり, p_Is継ぎ目に枝: false).A_形);
+            var l_結果 = CircularGenomeResolver.Get_形を決めた環の全体(Get_本体(), l_始まり, p_Is継ぎ目に枝: false, p_Is端の消えるライブラリ: true);
+            Assert.Equal(配列の形.保留, l_結果.A_形);
+            Assert.True(l_結果.A_Is端の消えるライブラリ);
+        }
+
+        /// <summary>
+        /// 分子の端が残らないライブラリでも、片方の鎖の積み上がり (headful 型の詰め始め) があれば環状のまま
+        /// </summary>
+        [Fact]
+        public void Get_形を決めた環の全体_端の消えるライブラリでも片方の鎖の積み上がりなら環状()
+        {
+            var l_順鎖 = Get_平ら();
+            l_順鎖[300] = C_積み上がり;
+            var l_始まり = new リードの始まり(l_順鎖, Get_平ら(), [.. Enumerable.Repeat(true, C_周長)]);
+            Assert.Equal(配列の形.環状, CircularGenomeResolver.Get_形を決めた環の全体(Get_本体(), l_始まり, p_Is継ぎ目に枝: false, p_Is端の消えるライブラリ: true).A_形);
+        }
+
+        /// <summary>
         /// 片方の鎖だけの積み上がり (headful 型の環状順列) は環状のまま
         /// </summary>
         [Fact]

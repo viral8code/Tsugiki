@@ -16,6 +16,9 @@ namespace Tsugiki.Cores.UnitigBuilding
     /// - 積み上がりがない、または片方の鎖だけ: 環状 (片方だけなのは headful 型の環状順列で、環で表すのが普通)
     /// - 順鎖が a、逆鎖が c に積み上がる: a から c までの r 塩基が末端反復。線状のゲノムは a から 1 周と r 塩基
     /// - c が a のすぐ手前: 末端反復なしで a で切れる線状
+    /// ただし Tn5 (Nextera) で作ったライブラリでは分子の端が残らず、線状のゲノムでも積み上がらない。
+    /// そこでは両鎖とも積み上がりがないことは環状の根拠にならないので、深さの段差もなければ環状とは書かずに保留する
+    /// (slur09 は T5 系で長い末端反復を持つはずだが、段差が出ず環状と書いていた)。誤った形より保留を選ぶ。
     /// </remarks>
     internal static class CircularGenomeResolver
     {
@@ -50,8 +53,9 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <param name="p_unitig群">組み上げた unitig (閉路は 1 周と k-1 塩基の重なりつき)</param>
         /// <param name="p_kmerインデックス">組み上げに使った索引 (環の継ぎ目の分岐を確かめる)</param>
         /// <param name="p_ファイル群">組み上げに使ったリードのファイル</param>
+        /// <param name="p_Is端の消えるライブラリ">分子の端が残らない作り方 (Tn5) のライブラリか</param>
         /// <returns>形を決めた配列 (塩基列の辞書順)</returns>
-        public static List<形を決めた配列> Get_形を決めた配列群(IReadOnlyList<string> p_unitig群, TrustedKmerIndex p_kmerインデックス, IReadOnlyList<(string A_パス, int A_Phredオフセット)> p_ファイル群)
+        public static List<形を決めた配列> Get_形を決めた配列群(IReadOnlyList<string> p_unitig群, TrustedKmerIndex p_kmerインデックス, IReadOnlyList<(string A_パス, int A_Phredオフセット)> p_ファイル群, bool p_Is端の消えるライブラリ = false)
         {
             var l_k長 = p_kmerインデックス.A_k長;
             List<string> l_本体群 = [];
@@ -80,7 +84,7 @@ namespace Tsugiki.Cores.UnitigBuilding
             List<形を決めた配列> l_結果 = [];
             for (var l_番号 = 0; l_番号 < l_本体群.Count; l_番号++)
             {
-                var l_形 = l_Is環[l_番号] ? Get_形を決めた環の全体(l_本体群[l_番号], l_始まり群[l_番号], l_継ぎ目に枝[l_番号]) : new 形を決めた配列(l_本体群[l_番号], 配列の形.断片);
+                var l_形 = l_Is環[l_番号] ? Get_形を決めた環の全体(l_本体群[l_番号], l_始まり群[l_番号], l_継ぎ目に枝[l_番号], p_Is端の消えるライブラリ) : new 形を決めた配列(l_本体群[l_番号], 配列の形.断片);
                 l_結果.Add(l_形 with { A_混入 = l_判定群[l_番号] });
             }
 
@@ -102,7 +106,7 @@ namespace Tsugiki.Cores.UnitigBuilding
                         Logger.V_出力(メッセージID.末端で切った, l_番号 + 1);
                         break;
                     case 配列の形.保留:
-                        Logger.V_出力(l_結果[l_番号].A_Is継ぎ目に枝 ? メッセージID.継ぎ目に枝があり保留 : メッセージID.環の判定保留, l_番号 + 1);
+                        Logger.V_出力(l_結果[l_番号].A_Is継ぎ目に枝 ? メッセージID.継ぎ目に枝があり保留 : l_結果[l_番号].A_Is端の消えるライブラリ ? メッセージID.端の消えるライブラリで保留 : メッセージID.環の判定保留, l_番号 + 1);
                         break;
                     default:
                         break;
@@ -118,8 +122,9 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <param name="p_本体">環の 1 周 (重なりなし)</param>
         /// <param name="p_始まり">環の上のリードの始まり (元のリード)</param>
         /// <param name="p_Is継ぎ目に枝">継ぎ目に短い行き止まりの枝があるか</param>
+        /// <param name="p_Is端の消えるライブラリ">分子の端が残らない作り方 (Tn5) のライブラリか (積み上がりがなくても環状とは決めない)</param>
         /// <returns>形を決めた配列</returns>
-        public static 形を決めた配列 Get_形を決めた環の全体(string p_本体, リードの始まり p_始まり, bool p_Is継ぎ目に枝)
+        public static 形を決めた配列 Get_形を決めた環の全体(string p_本体, リードの始まり p_始まり, bool p_Is継ぎ目に枝, bool p_Is端の消えるライブラリ = false)
         {
             var l_形 = Get_形を決めた環(p_本体, p_始まり.A_順鎖, p_始まり.A_逆鎖);
             var l_Is積み上がりなし = Get_積み上がりの位置(p_始まり.A_順鎖) is null && Get_積み上がりの位置(p_始まり.A_逆鎖) is null;
@@ -131,7 +136,13 @@ namespace Tsugiki.Cores.UnitigBuilding
                 return new 形を決めた配列(l_回転済み + l_回転済み[..l_段差.A_長さ], 配列の形.末端反復, l_段差.A_長さ, p_Is継ぎ目に枝, A_Is深さで決めた: true);
             }
 
-            return p_Is継ぎ目に枝 && l_形.A_形 == 配列の形.環状 ? new 形を決めた配列(l_形.A_配列, 配列の形.保留, A_Is継ぎ目に枝: true) : l_形;
+            if (p_Is継ぎ目に枝 && l_形.A_形 == 配列の形.環状)
+            {
+                return new 形を決めた配列(l_形.A_配列, 配列の形.保留, A_Is継ぎ目に枝: true);
+            }
+
+            // 片方の鎖の積み上がり (headful 型の詰め始め) は環状順列の根拠になるが、両鎖とも積み上がりがないのは Tn5 では根拠にならない
+            return p_Is端の消えるライブラリ && l_Is積み上がりなし && l_形.A_形 == 配列の形.環状 ? new 形を決めた配列(l_形.A_配列, 配列の形.保留, A_Is端の消えるライブラリ: true) : l_形;
         }
 
         /// <summary>
