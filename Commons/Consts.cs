@@ -68,6 +68,11 @@
         public const double アダプターを切る割合 = 0.01D;
 
         /// <summary>
+        /// 本物の違い (準種や少数派の変異) とみる、泡の浅い側の割合の下限
+        /// </summary>
+        public const double 変異の最小割合 = 0.03D;
+
+        /// <summary>
         /// 一時ディレクトリの既定値
         /// </summary>
         public const string 一時ディレクトリの既定値 = "temp";
@@ -164,6 +169,11 @@
             public const string アダプター切り = "-at";
 
             /// <summary>
+            /// 少数派の違いの書き方
+            /// </summary>
+            public const string 変異の書き方 = "-vm";
+
+            /// <summary>
             /// ヘルプ
             /// </summary>
             public const string ヘルプ = "-h";
@@ -237,6 +247,26 @@
             /// 中国語
             /// </summary>
             public const string 中国語 = "zh";
+
+            #endregion
+        }
+
+        /// <summary>
+        /// -vm に指定できる値
+        /// </summary>
+        public static class 変異の書き方名
+        {
+            #region 定数
+
+            /// <summary>
+            /// 多数側を通しで 1 本にし、少数側を別の配列に書く
+            /// </summary>
+            public const string 通す = "through";
+
+            /// <summary>
+            /// 違いの所で切ったまま、両方の枝に印を付ける
+            /// </summary>
+            public const string 切る = "cut";
 
             #endregion
         }

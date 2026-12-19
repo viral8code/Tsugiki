@@ -23,6 +23,26 @@
         /// </summary>
         public int A_潰した泡数 { get; init; }
 
+        /// <summary>
+        /// 配列に付いていて刈った、折り返しの枝の数
+        /// </summary>
+        public int A_折り返し数 { get; init; }
+
+        /// <summary>
+        /// 配列を通る多数側の道から、別の配列に書き出した少数側の数
+        /// </summary>
+        public int A_少数側の数 { get; init; }
+
+        /// <summary>
+        /// 少数側の配列なら、その印 (そうでなければ null)
+        /// </summary>
+        public 少数側の印? A_少数側 { get; init; }
+
+        /// <summary>
+        /// 切ったまま残した泡の枝なら、その印 (そうでなければ null)
+        /// </summary>
+        public 変異の枝の印? A_変異の枝 { get; init; }
+
         #endregion
     }
 }

@@ -233,12 +233,14 @@ namespace Tsugiki.Cores.Pipeline
             }
 
             KmerHistogram.V_出力_スペクトル(l_kmerインデックス.A_出現回数ヒストグラム, p_引数.A_k長, p_リード長);
+            V_出力_少数派の下限(ReadNormalizer.Get_深さの見積り(l_kmerインデックス.A_出現回数ヒストグラム), p_引数.A_kmerカットオフ);
             l_kmerインデックス.V_解放_控え();
             Logger.V_出力_タイムスタンプ();
             Logger.V_出力(メッセージID.Unitig構築開始);
             // 誤りの枝の木と泡の深さは、元のリードで鎖ごとに数え直す (間引いた索引では比が崩れ、鎖の偏りも見えない)
             var l_深さ計 = new OriginalDepthMeter(l_kmerインデックス, KmerCounting.Get_ファイル群(p_引数).Select(x => x.A_パス));
-            var l_unitig群 = FigureEightSplitter.Get_8の字を分けたunitig群(TipClipper.Get_先端を刈ったunitig群(l_kmerインデックス, l_深さ計, out var l_潰した泡), p_引数.A_k長);
+            var l_刈ったunitig群 = TipClipper.Get_先端を刈ったunitig群(l_kmerインデックス, l_深さ計, p_引数.A_変異の書き方 == 変異の書き方.通す, out var l_潰した泡, out var l_変異, out var l_折り返し);
+            var l_unitig群 = FigureEightSplitter.Get_8の字を分けたunitig群(l_刈ったunitig群, p_引数.A_k長);
             List<形を決めた配列> l_配列群;
             using (new StageTimer("topology"))
             {
@@ -247,7 +249,8 @@ namespace Tsugiki.Cores.Pipeline
                 l_配列群 = CircularGenomeResolver.Get_形を決めた配列群(l_unitig群, l_kmerインデックス, l_元のファイル群, Tn5Sniffer.IsTn5(l_元のファイル群.Select(static x => x.A_パス)));
             }
 
-            l_配列群 = [.. l_配列群.Select(x => x with { A_潰した泡数 = Get_潰した泡の数(x, l_潰した泡, p_引数.A_k長) })];
+            l_配列群 = [.. l_配列群.Select(x => x with { A_潰した泡数 = Get_潰した泡の数(x, l_潰した泡, p_引数.A_k長), A_折り返し数 = Get_含む数(x, l_折り返し, p_引数.A_k長) })];
+            l_配列群 = Get_少数側を足した配列群(l_配列群, l_変異, p_引数.A_k長);
 
             var l_出力パス = Path.Combine(p_一時ディレクトリ, Consts.Unitigファイル名);
             using (var l_書き込み = new FastaWriter(l_出力パス))
@@ -333,7 +336,173 @@ namespace Tsugiki.Cores.Pipeline
                 _ = l_見出し.Append(FormattableString.Invariant($" collapsed_bubbles={p_配列.A_潰した泡数}"));
             }
 
+            if (p_配列.A_折り返し数 > 0)
+            {
+                _ = l_見出し.Append(FormattableString.Invariant($" foldback_tips={p_配列.A_折り返し数}"));
+            }
+
+            if (p_配列.A_少数側の数 > 0)
+            {
+                _ = l_見出し.Append(FormattableString.Invariant($" variants={p_配列.A_少数側の数}"));
+            }
+
+            if (p_配列.A_変異の枝 is { } l_枝)
+            {
+                _ = l_見出し.Append(FormattableString.Invariant($" variant=branch variant_fraction={l_枝.A_割合:F3} bubble={l_枝.A_泡番号}"));
+            }
+
+            if (p_配列.A_少数側 is { } l_少数側)
+            {
+                _ = l_見出し.Append(" variant=minor");
+                if (l_少数側.A_親番号 is { } l_親)
+                {
+                    _ = l_見出し.Append(FormattableString.Invariant($" variant_of={l_親} variant_at={l_少数側.A_位置}"));
+                }
+
+                _ = l_見出し.Append(FormattableString.Invariant($" variant_fraction={l_少数側.A_割合:F3} variant_type={Get_違いの種類名(l_少数側.A_種類)}"));
+            }
+
             return l_見出し.ToString();
+        }
+
+        /// <summary>
+        /// 見出しに書く違いの種類の綴り
+        /// </summary>
+        /// <param name="p_種類">違いの種類</param>
+        /// <returns>綴り</returns>
+        private static string Get_違いの種類名(泡の種類 p_種類)
+        {
+            return p_種類 switch
+            {
+                泡の種類.置換 => "substitution",
+                泡の種類.ホモポリマー => "homopolymer",
+                _ => "other",
+            };
+        }
+
+        /// <summary>
+        /// 少数派の違いを拾える割合の下限をログに書く (k-mer のカットオフより浅い少数側は、組み上げに使う k-mer から落ちる)
+        /// </summary>
+        /// <param name="p_深さ">組み上げに使う索引の k-mer の深さの見積り</param>
+        /// <param name="p_カットオフ">k-mer のカットオフ</param>
+        private static void V_出力_少数派の下限(ulong p_深さ, ulong p_カットオフ)
+        {
+            // 深さの見積りが宿主などに引っ張られて本体の深さを表さないときは、意味のある目安にならないので書かない
+            var l_下限 = Math.Max(Consts.変異の最小割合, (double)p_カットオフ / p_深さ);
+            if (l_下限 >= 1D)
+            {
+                return;
+            }
+
+            Logger.V_出力(メッセージID.少数派の下限, l_下限 * 100D, p_カットオフ, (double)p_深さ, Consts.変異の最小割合 * 100D);
+        }
+
+        /// <summary>
+        /// 多数側を通した泡の少数側を、親 (多数側を含む配列) を指す別の配列として後ろに足し、切ったまま残した泡の枝に印を付ける
+        /// </summary>
+        /// <remarks>
+        /// 少数側は泡の枝そのもの (前後へは延ばさない。延ばすと、繋がりの根拠のない多数側の配列が付く) を、親の向きに揃えて書く。
+        /// 足した配列は、環の形・混入・本体グループの判定には入らない (親に付く注記として扱う)。並びは親の番号、親の中の位置の順。
+        /// </remarks>
+        /// <param name="p_配列群">形を決めた配列群</param>
+        /// <param name="p_変異">本物の違いとみた泡</param>
+        /// <param name="p_k長">k 長</param>
+        /// <returns>印を付け、少数側を後ろに足した配列群</returns>
+        public static List<形を決めた配列> Get_少数側を足した配列群(List<形を決めた配列> p_配列群, IReadOnlyList<変異の泡> p_変異, int p_k長)
+        {
+            var l_結果 = new List<形を決めた配列>(p_配列群);
+            var l_泡番号 = 0;
+            foreach (var l_泡 in p_変異.Where(static x => !x.A_Is通した))
+            {
+                l_泡番号++;
+                foreach (var (l_道, l_割合) in new[] { (l_泡.A_多数側の道, 1D - l_泡.A_割合), (l_泡.A_少数側の道, l_泡.A_割合), })
+                {
+                    var l_逆 = Util.V_逆相補(l_道);
+                    var l_番 = l_結果.FindIndex(x => x.A_少数側 is null && x.A_変異の枝 is null && (string.Equals(x.A_配列, l_道, StringComparison.Ordinal) || string.Equals(x.A_配列, l_逆, StringComparison.Ordinal)));
+                    if (l_番 >= 0)
+                    {
+                        l_結果[l_番] = l_結果[l_番] with { A_変異の枝 = new 変異の枝の印(l_泡番号, l_割合) };
+                    }
+                }
+            }
+
+            List<形を決めた配列> l_少数側群 = [];
+            var l_数 = new int[l_結果.Count];
+            foreach (var l_泡 in p_変異.Where(static x => x.A_Is通した))
+            {
+                var (l_親, l_位置, l_少数側) = Get_親と位置(l_結果, l_泡, p_k長);
+                if (l_親 is { } l_親番)
+                {
+                    l_数[l_親番]++;
+                }
+
+                l_少数側群.Add(new 形を決めた配列(l_少数側, 配列の形.断片) { A_少数側 = new 少数側の印(l_親 + 1, l_位置, l_泡.A_割合, l_泡.A_種類) });
+            }
+
+            for (var l_番 = 0; l_番 < l_結果.Count; l_番++)
+            {
+                if (l_数[l_番] > 0)
+                {
+                    l_結果[l_番] = l_結果[l_番] with { A_少数側の数 = l_数[l_番] };
+                }
+            }
+
+            l_結果.AddRange(l_少数側群.OrderBy(static x => x.A_少数側!.A_親番号 ?? int.MaxValue).ThenBy(static x => x.A_少数側!.A_位置 ?? int.MaxValue).ThenBy(static x => x.A_配列, StringComparer.Ordinal));
+            return l_結果;
+        }
+
+        /// <summary>
+        /// 多数側の道を含む配列と、その中で最初に違う塩基の位置を探す
+        /// </summary>
+        /// <param name="p_配列群">形を決めた配列群</param>
+        /// <param name="p_泡">多数側を通した泡</param>
+        /// <param name="p_k長">k 長</param>
+        /// <returns>親の添え字 (0 から、なければ null)、位置 (1 から)、親の向きに揃えた少数側の配列</returns>
+        private static (int? A_親, int? A_位置, string A_少数側) Get_親と位置(List<形を決めた配列> p_配列群, 変異の泡 p_泡, int p_k長)
+        {
+            for (var l_番 = 0; l_番 < p_配列群.Count; l_番++)
+            {
+                var l_親 = p_配列群[l_番];
+                // 環では継ぎ目を跨ぐ道も探すため、先頭を末尾に足して探す
+                var l_探す = l_親.A_形 == 配列の形.環状 ? l_親.A_配列 + l_親.A_配列[..Math.Min(l_親.A_配列.Length, p_泡.A_多数側の道.Length + p_k長)] : l_親.A_配列;
+                foreach (var (l_多数, l_少数) in new[] { (p_泡.A_多数側の道, p_泡.A_少数側の道), (Util.V_逆相補(p_泡.A_多数側の道), Util.V_逆相補(p_泡.A_少数側の道)), })
+                {
+                    var l_始まり = l_探す.IndexOf(l_多数, StringComparison.Ordinal);
+                    if (l_始まり < 0)
+                    {
+                        continue;
+                    }
+
+                    var l_違い = 0;
+                    while (l_違い < Math.Min(l_多数.Length, l_少数.Length) && l_多数[l_違い] == l_少数[l_違い])
+                    {
+                        l_違い++;
+                    }
+
+                    return (l_番, ((l_始まり + l_違い) % l_親.A_配列.Length) + 1, l_少数);
+                }
+            }
+
+            return (null, null, p_泡.A_少数側の道);
+        }
+
+        /// <summary>
+        /// 配列の中に、どちらかの向きで含まれる道の数
+        /// </summary>
+        /// <param name="p_配列">形を決めた配列</param>
+        /// <param name="p_道群">道</param>
+        /// <param name="p_k長">k 長</param>
+        /// <returns>含まれる道の数 (環では継ぎ目を跨ぐものも数える)</returns>
+        public static int Get_含む数(形を決めた配列 p_配列, IReadOnlyList<string> p_道群, int p_k長)
+        {
+            if (p_道群.Count == 0)
+            {
+                return 0;
+            }
+
+            var l_配列 = p_配列.A_形 == 配列の形.環状 ? p_配列.A_配列 + p_配列.A_配列[..Math.Min(p_配列.A_配列.Length, 2 * p_k長)] : p_配列.A_配列;
+            var l_逆 = Util.V_逆相補(l_配列);
+            return p_道群.Count(x => l_配列.Contains(x, StringComparison.Ordinal) || l_逆.Contains(x, StringComparison.Ordinal));
         }
 
         /// <summary>

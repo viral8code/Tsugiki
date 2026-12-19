@@ -326,6 +326,11 @@ namespace Tsugiki.Models.Foundation
         public アダプター切り A_アダプター切り { get; set; } = アダプター切り.自動;
 
         /// <summary>
+        /// 本物の違いとみた泡の書き方
+        /// </summary>
+        public 変異の書き方 A_変異の書き方 { get; set; } = 変異の書き方.通す;
+
+        /// <summary>
         /// k-mer カウント時にメモリ上へ保持するカウントの総量 (バイト)
         /// </summary>
         public long A_メモリ予算バイト数 { get; private set; } = Util.Get_既定のメモリ予算();
@@ -530,6 +535,7 @@ namespace Tsugiki.Models.Foundation
                 quality cutoff: {this.A_クオリティカットオフ}
                 depth thinning target: {(this.A_間引き深さ == 0UL ? C_間引かない表示 : this.A_間引き深さ.ToString(System.Globalization.CultureInfo.InvariantCulture))}
                 adapter trimming: {Get_アダプター切り名(this.A_アダプター切り)}
+                minor variants: {(this.A_変異の書き方 == 変異の書き方.切る ? Consts.変異の書き方名.切る : Consts.変異の書き方名.通す)}
                 {(this.A_Isオンメモリ ? C_オンメモリのメモリ予算の見出し : C_メモリ予算の見出し)}: {this.A_メモリ予算}
                 {C_メモリ上限の見出し}: {this.A_メモリ上限 ?? C_メモリ上限なしの表示}
                 keep intermediate data in memory : {this.A_Isオンメモリ}

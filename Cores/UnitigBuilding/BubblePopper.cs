@@ -5,18 +5,21 @@ using Tsugiki.Utilities;
 namespace Tsugiki.Cores.UnitigBuilding
 {
     /// <summary>
-    /// 読み誤りとみられる単純な泡 (同じ所で分かれて同じ所で合流する 2 本の短い道) の浅い側を消す
+    /// 単純な泡 (同じ所で分かれて同じ所で合流する 2 本の短い道) を、読み誤りか本物の違い (準種や少数派の変異) かに分ける
     /// </summary>
     /// <remarks>
     /// 長いホモポリマー (G や C の連続) では、リードの読み誤りで連続の長さが 1 つずれ、本道の横に 1 塩基だけ短い (長い) 道ができる。
-    /// 泡が残ると、本道が泡の両端で切れる。次をすべて満たす泡だけを潰す。
-    /// - 入口は入 1・出 2、出口は入 2・出 1 で、2 本の道はどちらも 1 本の unitig、長さは 2k+1 塩基以下
-    /// - 違いがホモポリマー (C_ホモポリマーの最短 塩基以上) の長さの 1 塩基のずれだけで、浅い側が深い側の C_ホモポリマーの深さの比 倍以下
-    ///   (C_長いホモポリマーの最短 塩基以上の連続では C_長いホモポリマーの深さの比 倍以下)
-    /// - または違いが 1 塩基の置換だけで、浅い側が深い側の C_置換の深さの比 倍以下
-    /// - どちらの違いでも、浅い側が片方の鎖のリードにほとんど出ず (決まった場所の読み誤り)、深い側より浅い
+    /// 1 塩基の置換の読み誤りも、深い所では数回ずつ出て泡を作る。泡が残ると、本道が泡の両端で切れる。
+    /// 泡の形は、入口が入 1・出 2、出口が入 2・出 1 で、2 本の道がどちらも 1 本の unitig のもの。
+    /// 違いの種類は、ホモポリマー (C_ホモポリマーの最短 塩基以上) の長さの 1 塩基のずれ、1 塩基の置換 (どちらも道が 2k+1 塩基以下)、
+    /// それ以外 (道が C_その他の泡の長さの倍率 k 塩基以下) に分ける。
     /// 深さは間引く前の元のリードで測る (呼び出し側が渡す)。
-    /// それ以外の泡 (準種や近縁株の違いかもしれないもの) は潰さずに残し、そこで切れたままにする。
+    /// 本物の違いとみるのは、浅い側が両鎖に同じくらいの割合で出て (片鎖に偏らない)、深さが C_変異の最小深さ 以上、
+    /// 割合 (浅い / (深い + 浅い)) が C_変異の最小割合 以上のもの (6 から 9 塩基のホモポリマーの長さ違いは C_短いホモポリマーの変異の最小割合 以上)。
+    /// 置換と短いホモポリマーの長さ違いで、本物の違いとみないものは、割合が下限より小さいか、片鎖に偏るか、
+    /// 浅い側が深い側の C_置換の深さの比 倍 (ホモポリマーは C_短いホモポリマーの深さの比 倍) 以下なら読み誤りとして潰し、それ以外は泡のまま残す。
+    /// 長いホモポリマー (C_長いホモポリマーの最短 塩基以上) の長さ違いは、本物の違いと読み誤りを見分けられないので、今までどおり深さの比で潰す。
+    /// それ以外の違いの泡 (2 か所以上の置換など) は読み誤りとしては潰さない。
     /// 浅い道の k-mer を消すだけで辺は足さないので、別々の場所を繋ぐ誤結合は生まれない。
     /// </remarks>
     internal static class BubblePopper
@@ -29,11 +32,6 @@ namespace Tsugiki.Cores.UnitigBuilding
         public const int C_ホモポリマーの最短 = 6;
 
         /// <summary>
-        /// ホモポリマーの長さ違いの泡で、浅い側の深さの上限 (深い側に対する比)
-        /// </summary>
-        public const double C_ホモポリマーの深さの比 = 0.5D;
-
-        /// <summary>
         /// 長さのずれの読み誤りが特に多い、長いホモポリマーの最短の長さ (長い側で数える)
         /// </summary>
         /// <remarks>
@@ -42,14 +40,48 @@ namespace Tsugiki.Cores.UnitigBuilding
         public const int C_長いホモポリマーの最短 = 10;
 
         /// <summary>
+        /// 本物の違いの根拠が足りない 6 から 9 塩基のホモポリマーの長さ違いで、読み誤りとして潰す浅い側の深さの上限 (深い側に対する比)
+        /// </summary>
+        public const double C_短いホモポリマーの深さの比 = 0.5D;
+
+        /// <summary>
+        /// 本物の違いの根拠が足りない 1 塩基の置換で、読み誤りとして潰す浅い側の深さの上限 (深い側に対する比)
+        /// </summary>
+        public const double C_置換の深さの比 = 0.2D;
+
+        /// <summary>
         /// 長いホモポリマーの長さ違いの泡で、浅い側の深さの上限 (深い側に対する比)
         /// </summary>
         public const double C_長いホモポリマーの深さの比 = 0.8D;
 
         /// <summary>
-        /// 1 塩基の置換の泡で、浅い側の深さの上限 (深い側に対する比)
+        /// 本物の違いとみる、浅い側の割合 (浅い / (深い + 浅い)) の下限
         /// </summary>
-        public const double C_置換の深さの比 = 0.2D;
+        /// <remarks>
+        /// Illumina のランダムな置換誤りは、決まった 1 塩基への置換に絞ると 1% よりずっと少なく、
+        /// 数 % を超える決まった誤り (GGC の後など) はほぼ片方の鎖に偏る (鎖の検査で落とす)。
+        /// </remarks>
+        public const double C_変異の最小割合 = Consts.変異の最小割合;
+
+        /// <summary>
+        /// 6 から 9 塩基のホモポリマーの長さ違いを本物の違いとみる、浅い側の割合の下限 (PCR のずれで数 % は出るため)
+        /// </summary>
+        public const double C_短いホモポリマーの変異の最小割合 = 0.10D;
+
+        /// <summary>
+        /// 本物の違いとみる、浅い側の深さ (両鎖の合計) の下限
+        /// </summary>
+        public const double C_変異の最小深さ = 10D;
+
+        /// <summary>
+        /// 浅い側と深い側の、順鎖の割合 (順鎖 / 両鎖) の差の許容 (これに 1/√浅い側の深さ を足す)
+        /// </summary>
+        public const double C_鎖の割合の許容 = 0.2D;
+
+        /// <summary>
+        /// 置換でもホモポリマーの長さ違いでもない泡の、道の長さの上限 (k の倍数)
+        /// </summary>
+        public const int C_その他の泡の長さの倍率 = 3;
 
         #endregion
 
@@ -68,7 +100,7 @@ namespace Tsugiki.Cores.UnitigBuilding
             Dictionary<string, (string A_道1, string A_道2, 泡の種類 A_種類)> l_泡群 = new(StringComparer.Ordinal);
             foreach (var l_unitig in p_unitig群)
             {
-                if (l_unitig.Length > (2 * l_k長) + 1)
+                if (l_unitig.Length > C_その他の泡の長さの倍率 * l_k長)
                 {
                     continue;
                 }
@@ -99,15 +131,61 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <returns>潰すなら、その記録 (浅い側を消す)、潰さないなら null</returns>
         public static 潰した泡? Get_潰す泡(string p_道1, string p_道2, 泡の種類 p_種類, 鎖ごとの深さ p_深さ1, 鎖ごとの深さ p_深さ2)
         {
-            if (p_深さ1.A_合計 == p_深さ2.A_合計)
+            if (Get_判定(p_道1, p_道2, p_種類, p_深さ1, p_深さ2) != 泡の判定.誤り)
             {
                 return null;
             }
 
-            var (l_深い, l_浅い, l_深い深さ, l_浅い深さ) = p_深さ1.A_合計 > p_深さ2.A_合計 ? (p_道1, p_道2, p_深さ1, p_深さ2) : (p_道2, p_道1, p_深さ2, p_深さ1);
-            var l_比 = p_種類 != 泡の種類.ホモポリマー ? C_置換の深さの比 : Get_ホモポリマーの長さ(l_深い, l_浅い) >= C_長いホモポリマーの最短 ? C_長いホモポリマーの深さの比 : C_ホモポリマーの深さの比;
-            var l_Is潰す = l_浅い深さ.A_合計 <= l_比 * l_深い深さ.A_合計 || l_浅い深さ.Is片鎖に偏る(l_深い深さ);
-            return l_Is潰す ? new 潰した泡(l_深い, l_浅い, p_種類, l_深い深さ.A_合計, l_浅い深さ.A_合計) : null;
+            var (l_深い, l_浅い, l_深い深さ, l_浅い深さ) = Get_深い順(p_道1, p_道2, p_深さ1, p_深さ2);
+            return new 潰した泡(l_深い, l_浅い, p_種類, l_深い深さ.A_合計, l_浅い深さ.A_合計);
+        }
+
+        /// <summary>
+        /// 泡の 2 本の道の深さから、読み誤りか本物の違いかを決める
+        /// </summary>
+        /// <param name="p_道1">道</param>
+        /// <param name="p_道2">もう 1 本の道</param>
+        /// <param name="p_種類">違いの種類</param>
+        /// <param name="p_深さ1">道の深さ</param>
+        /// <param name="p_深さ2">もう 1 本の道の深さ</param>
+        /// <returns>判定</returns>
+        public static 泡の判定 Get_判定(string p_道1, string p_道2, 泡の種類 p_種類, 鎖ごとの深さ p_深さ1, 鎖ごとの深さ p_深さ2)
+        {
+            var (l_深い, l_浅い, l_深い深さ, l_浅い深さ) = Get_深い順(p_道1, p_道2, p_深さ1, p_深さ2);
+            var l_Is片鎖 = l_浅い深さ.Is片鎖に偏る(l_深い深さ);
+            if (p_種類 == 泡の種類.ホモポリマー && Get_ホモポリマーの長さ(l_深い, l_浅い) >= C_長いホモポリマーの最短)
+            {
+                // 長い連続の長さ違いは本物の違いと見分けられないので、今までどおり深さの比で潰す
+                return l_浅い深さ.A_合計 <= C_長いホモポリマーの深さの比 * l_深い深さ.A_合計 || l_Is片鎖 ? 泡の判定.誤り
+                    : Is変異の根拠(l_浅い深さ, l_深い深さ, C_変異の最小割合) ? 泡の判定.変異 : 泡の判定.不明;
+            }
+
+            var l_最小割合 = p_種類 == 泡の種類.ホモポリマー ? C_短いホモポリマーの変異の最小割合 : C_変異の最小割合;
+            if (!l_Is片鎖 && Is変異の根拠(l_浅い深さ, l_深い深さ, l_最小割合))
+            {
+                return 泡の判定.変異;
+            }
+
+            if (p_種類 == 泡の種類.その他)
+            {
+                return 泡の判定.不明;
+            }
+
+            // 根拠が足りないとき (浅すぎる、鎖の割合がずれる)、割合が下限より小さいか、浅い側が深い側の決まった比以下なら読み誤りとして潰す。
+            // それより多い違いは、本物かもしれないので消さずに泡のまま残す (深さの足りないデータで 5 割の違いを片方へ寄せないため)
+            var l_比 = p_種類 == 泡の種類.ホモポリマー ? C_短いホモポリマーの深さの比 : C_置換の深さの比;
+            return l_Is片鎖 || Get_割合(l_浅い深さ, l_深い深さ) < l_最小割合 || l_浅い深さ.A_合計 <= l_比 * l_深い深さ.A_合計 ? 泡の判定.誤り : 泡の判定.不明;
+        }
+
+        /// <summary>
+        /// 浅い側の割合
+        /// </summary>
+        /// <param name="p_浅い">浅い側の深さ</param>
+        /// <param name="p_深い">深い側の深さ</param>
+        /// <returns>浅い / (深い + 浅い)</returns>
+        public static double Get_割合(鎖ごとの深さ p_浅い, 鎖ごとの深さ p_深い)
+        {
+            return p_浅い.A_合計 / Math.Max(1D, p_浅い.A_合計 + p_深い.A_合計);
         }
 
         /// <summary>
@@ -193,7 +271,53 @@ namespace Tsugiki.Cores.UnitigBuilding
         #region 内部メソッド
 
         /// <summary>
-        /// 道の入口から出るもう 1 本の道と、読み誤りの形の単純な泡を作るなら、その泡を返す
+        /// 2 本の道を深い順に並べる (同じ深さなら与えた順)
+        /// </summary>
+        /// <param name="p_道1">道</param>
+        /// <param name="p_道2">もう 1 本の道</param>
+        /// <param name="p_深さ1">道の深さ</param>
+        /// <param name="p_深さ2">もう 1 本の道の深さ</param>
+        /// <returns>深い道、浅い道、それぞれの深さ</returns>
+        private static (string A_深い, string A_浅い, 鎖ごとの深さ A_深い深さ, 鎖ごとの深さ A_浅い深さ) Get_深い順(string p_道1, string p_道2, 鎖ごとの深さ p_深さ1, 鎖ごとの深さ p_深さ2)
+        {
+            return p_深さ1.A_合計 >= p_深さ2.A_合計 ? (p_道1, p_道2, p_深さ1, p_深さ2) : (p_道2, p_道1, p_深さ2, p_深さ1);
+        }
+
+        /// <summary>
+        /// 浅い側が、本物の違いとみるだけの深さと割合を持ち、両鎖に深い側と同じくらいの割合で出るか (片鎖の欠けは呼び出し側で見る)
+        /// </summary>
+        /// <param name="p_浅い">浅い側の深さ</param>
+        /// <param name="p_深い">深い側の深さ</param>
+        /// <param name="p_最小割合">割合の下限</param>
+        /// <returns>本物の違いの根拠があれば真</returns>
+        private static bool Is変異の根拠(鎖ごとの深さ p_浅い, 鎖ごとの深さ p_深い, double p_最小割合)
+        {
+            if (p_浅い.A_合計 < C_変異の最小深さ || Get_割合(p_浅い, p_深い) < p_最小割合)
+            {
+                return false;
+            }
+
+            // 鎖ごとの値が分からなければ (元のリードを渡さないとき)、割合と深さだけで決める
+            if (Get_順鎖の割合(p_浅い) is not { } l_浅い割合 || Get_順鎖の割合(p_深い) is not { } l_深い割合)
+            {
+                return true;
+            }
+
+            return Math.Abs(l_浅い割合 - l_深い割合) <= C_鎖の割合の許容 + (1D / Math.Sqrt(p_浅い.A_合計));
+        }
+
+        /// <summary>
+        /// 順鎖の割合 (順鎖 / 両鎖)
+        /// </summary>
+        /// <param name="p_深さ">深さ</param>
+        /// <returns>割合 (鎖ごとの値が分からないか、どちらも 0 なら null)</returns>
+        private static double? Get_順鎖の割合(鎖ごとの深さ p_深さ)
+        {
+            return p_深さ.A_順鎖 is { } l_順 && p_深さ.A_逆鎖 is { } l_逆 && l_順 + l_逆 > 0D ? l_順 / (l_順 + l_逆) : null;
+        }
+
+        /// <summary>
+        /// 道の入口から出るもう 1 本の道と単純な泡を作るなら、その泡を返す
         /// </summary>
         /// <param name="p_始まり">始まりの表</param>
         /// <param name="p_道1">入口から出る向きの道</param>
@@ -216,7 +340,7 @@ namespace Tsugiki.Cores.UnitigBuilding
             }
 
             var l_道2 = string.Equals(l_出る道[0], p_道1, StringComparison.Ordinal) ? l_出る道[1] : l_出る道[0];
-            if (l_道2.Length > (2 * p_k長) + 1 || string.Equals(l_道2, Util.V_逆相補(p_道1), StringComparison.Ordinal) || !l_道2.EndsWith(l_出口, StringComparison.Ordinal))
+            if (l_道2.Length > C_その他の泡の長さの倍率 * p_k長 || string.Equals(l_道2, Util.V_逆相補(p_道1), StringComparison.Ordinal) || !l_道2.EndsWith(l_出口, StringComparison.Ordinal))
             {
                 return null;
             }
@@ -227,7 +351,11 @@ namespace Tsugiki.Cores.UnitigBuilding
                 return null;
             }
 
-            return Isホモポリマーのずれ(p_道1, l_道2) ? (p_道1, l_道2, 泡の種類.ホモポリマー) : Get_置換の数(p_道1, l_道2) == 1 ? (p_道1, l_道2, 泡の種類.置換) : null;
+            // 置換とホモポリマーの長さ違いは、今までどおり 2k+1 塩基以下の道だけ (それより長い泡は「その他」)
+            var l_Is短い = p_道1.Length <= (2 * p_k長) + 1 && l_道2.Length <= (2 * p_k長) + 1;
+            return l_Is短い && Isホモポリマーのずれ(p_道1, l_道2) ? (p_道1, l_道2, 泡の種類.ホモポリマー)
+                : l_Is短い && Get_置換の数(p_道1, l_道2) == 1 ? (p_道1, l_道2, 泡の種類.置換)
+                : (p_道1, l_道2, 泡の種類.その他);
         }
 
         #endregion

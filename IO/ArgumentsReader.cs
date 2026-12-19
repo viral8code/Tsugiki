@@ -99,6 +99,9 @@ namespace Tsugiki.IO
                         case Consts.引数キー.アダプター切り:
                             l_引数.A_アダプター切り = Get_アダプター切り(p_引数列[l_位置++]);
                             break;
+                        case Consts.引数キー.変異の書き方:
+                            l_引数.A_変異の書き方 = Get_変異の書き方(p_引数列[l_位置++]);
+                            break;
                         default:
                             throw new ArgumentException($"Unknown argument: {l_キー}");
                     }
@@ -203,6 +206,21 @@ namespace Tsugiki.IO
                 Consts.アダプター切り名.常に => アダプター切り.常に,
                 Consts.アダプター切り名.しない => アダプター切り.しない,
                 _ => throw new ArgumentException($"Unknown adapter trimming mode \"{p_名前}\": expected one of {Consts.アダプター切り名.自動}, {Consts.アダプター切り名.常に}, {Consts.アダプター切り名.しない}"),
+            };
+        }
+
+        /// <summary>
+        /// -vm の綴りを少数派の違いの書き方にする
+        /// </summary>
+        /// <param name="p_名前">-vm の値</param>
+        /// <returns>書き方</returns>
+        private static 変異の書き方 Get_変異の書き方(string p_名前)
+        {
+            return p_名前 switch
+            {
+                Consts.変異の書き方名.通す => 変異の書き方.通す,
+                Consts.変異の書き方名.切る => 変異の書き方.切る,
+                _ => throw new ArgumentException($"Unknown minor variant mode \"{p_名前}\": expected one of {Consts.変異の書き方名.通す}, {Consts.変異の書き方名.切る}"),
             };
         }
 

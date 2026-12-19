@@ -124,6 +124,46 @@ namespace Tsugiki.Tests.Core.UnitigBuilding
         }
 
         /// <summary>
+        /// 分岐点のまわりの逆向きの写しへ折り返して行き止まる枝は、配列が本道と違っても刈って数える
+        /// </summary>
+        [Fact]
+        public void 折り返しの枝を刈る()
+        {
+            var l_ゲノム = Get_乱数配列(C_ゲノム長, 21);
+            var l_枝 = Get_折り返しの枝(l_ゲノム, C_分岐の位置);
+            using var l_索引 = this.Get_索引((l_ゲノム, C_本道の深さ), (l_枝, C_枝の深さ));
+            Assert.Empty(TipClipper.Get_刈る枝(UnitigBuilder.Get_unitig群(l_索引), l_索引).A_刈る枝);
+            Assert.Single(TipClipper.Get_折り返しの候補(UnitigBuilder.Get_unitig群(l_索引), l_索引));
+            var l_結果 = TipClipper.Get_先端を刈ったunitig群(l_索引, new OriginalDepthMeter(l_索引, []), p_Is多数側を通す: true, out _, out _, out var l_折り返し);
+            Assert.Equal([UnitigBuilder.Get_正規向き(l_ゲノム)], l_結果);
+            Assert.Single(l_折り返し);
+        }
+
+        /// <summary>
+        /// 本道が枝より先まで続かない所 (ゲノムの端) の折り返しは残す
+        /// </summary>
+        [Fact]
+        public void 端の折り返しは残す()
+        {
+            var l_ゲノム = Get_乱数配列(C_ゲノム長, 22);
+            var l_枝 = Get_折り返しの枝(l_ゲノム, C_ゲノム長 - 8);
+            using var l_索引 = this.Get_索引((l_ゲノム, C_本道の深さ), (l_枝, C_枝の深さ));
+            Assert.Empty(TipClipper.Get_折り返しの候補(UnitigBuilder.Get_unitig群(l_索引), l_索引));
+        }
+
+        /// <summary>
+        /// 折り返しの割合は、分岐点から先の短い配列の逆相補がまわりにあるものの割合
+        /// </summary>
+        [Fact]
+        public void 折り返しの割合を数える()
+        {
+            var l_まわり = Get_乱数配列(60, 23);
+            Assert.Equal(1D, TipClipper.Get_折り返しの割合(Util.V_逆相補(l_まわり[10..40]), l_まわり));
+            Assert.Equal(0D, TipClipper.Get_折り返しの割合(Get_乱数配列(30, 24), l_まわり));
+            Assert.Equal(0D, TipClipper.Get_折り返しの割合("ACGT", l_まわり));
+        }
+
+        /// <summary>
         /// 本道と別の配列が長く続く枝 (折り返しやアダプターなど) は浅くても残す
         /// </summary>
         [Fact]
@@ -345,6 +385,25 @@ namespace Tsugiki.Tests.Core.UnitigBuilding
         {
             var l_別塩基 = Consts.塩基文字.Where(x => x != p_ゲノム[p_位置]).ElementAt(p_何番目の別塩基);
             return p_ゲノム[(p_位置 - C_k長 + 1)..p_位置] + l_別塩基 + p_ゲノム[(p_位置 + 1)..(p_位置 + p_延び)];
+        }
+
+        /// <summary>
+        /// 位置 p_位置 で本道を離れ、分岐点のまわりの逆向きの写しへ折り返す枝を作る (分岐点から先は k-1 塩基より短く、本道の k-mer に届かない)
+        /// </summary>
+        /// <param name="p_ゲノム">本道</param>
+        /// <param name="p_位置">本道を離れる位置</param>
+        /// <returns>枝の配列</returns>
+        private static string Get_折り返しの枝(string p_ゲノム, int p_位置)
+        {
+            // 先頭が本道と同じ塩基になる写しは分岐を作らないので、ずらして選ぶ
+            for (var l_ずれ = 0; ; l_ずれ++)
+            {
+                var l_先 = Util.V_逆相補(p_ゲノム[(p_位置 - 12 + l_ずれ)..Math.Min(p_ゲノム.Length, p_位置 + 6 + l_ずれ)]);
+                if (l_先[0] != p_ゲノム[p_位置])
+                {
+                    return p_ゲノム[(p_位置 - C_k長 + 1)..p_位置] + l_先;
+                }
+            }
         }
 
         /// <summary>
