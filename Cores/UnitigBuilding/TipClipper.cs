@@ -146,6 +146,7 @@ namespace Tsugiki.Cores.UnitigBuilding
             var l_unitig群 = UnitigBuilder.Get_unitig群(p_索引);
             p_潰した泡 = [];
             p_折り返し = [];
+            List<変異の泡> l_弱い変異 = [];
             var l_折り返しの数 = 0;
             var l_刈った数 = 0;
             var l_見送った数 = 0;
@@ -222,14 +223,24 @@ namespace Tsugiki.Cores.UnitigBuilding
                 }
 
                 var l_泡群 = new List<潰した泡>();
+                var l_弱い変異群 = new List<変異の泡>();
                 foreach (var (l_道1, l_道2, l_種類) in l_泡の候補)
                 {
                     var (l_深さ1, l_深さ2) = (l_深さ群[l_読む位置], l_深さ群[l_読む位置 + 1]);
                     l_読む位置 += 2;
                     if (BubblePopper.Get_潰す泡(l_道1, l_道2, l_種類, l_深さ1, l_深さ2) is { } l_泡 && !l_消す.Contains(UnitigBuilder.Get_正規向き(l_泡.A_残した道)) && l_消す.Add(UnitigBuilder.Get_正規向き(l_泡.A_浅い道)))
                     {
-                        l_泡群.Add(l_泡);
-                        Logger.V_出力(メッセージID.泡を潰した, l_泡.A_種類, l_泡.A_残した道.Length, l_泡.A_浅い道.Length, l_泡.A_残した深さ, l_泡.A_消した深さ);
+                        // 割合が 1 割ほどより少ない違いは、両鎖に釣り合って出ても片鎖とみなされて潰れる。鎖の偏りを比で見て本物の違いなら、
+                        // 今までどおり浅い側を消して多数側を通し (配列は変わらない)、少数側を別の配列として残す (多数側を通す書き方のときだけ)
+                        if (p_Is多数側を通す && BubblePopper.Get_判定(l_道1, l_道2, l_種類, l_深さ1, l_深さ2, p_Is比で片鎖を見る: true) == 泡の判定.変異)
+                        {
+                            l_弱い変異群.Add(new 変異の泡(l_泡.A_残した道, l_泡.A_浅い道, l_泡.A_種類, l_泡.A_残した深さ, l_泡.A_消した深さ, A_Is通した: true));
+                        }
+                        else
+                        {
+                            l_泡群.Add(l_泡);
+                            Logger.V_出力(メッセージID.泡を潰した, l_泡.A_種類, l_泡.A_残した道.Length, l_泡.A_浅い道.Length, l_泡.A_残した深さ, l_泡.A_消した深さ);
+                        }
                     }
                 }
 
@@ -261,6 +272,7 @@ namespace Tsugiki.Cores.UnitigBuilding
                 }
 
                 p_潰した泡.AddRange(l_泡群);
+                l_弱い変異.AddRange(l_弱い変異群);
                 l_unitig群 = UnitigBuilder.Get_unitig群(p_索引);
             }
 
@@ -271,6 +283,29 @@ namespace Tsugiki.Cores.UnitigBuilding
             }
 
             p_変異 = Get_変異の泡(ref l_unitig群, p_索引, p_深さ計, p_Is多数側を通す);
+            if (p_Is多数側を通す)
+            {
+                foreach (var l_泡 in l_弱い変異)
+                {
+                    Logger.V_出力(メッセージID.少数派を別に残した, l_泡.A_種類, l_泡.A_多数側の道.Length, l_泡.A_少数側の道.Length, l_泡.A_多数側の深さ, l_泡.A_少数側の深さ, l_泡.A_割合 * 100D);
+                }
+
+                // 割合の合計の上限 (C_通す割合の合計の上限) には数えない。今までは読み誤りとして消していた所に、少数側の配列を足すだけなので、配列も、ほかの泡の通す・切るも変わらない
+                p_変異.AddRange(l_弱い変異);
+
+                // カットオフ未満で落ちた少数側の道は、多数側を通した後の本道から組み立てて元のリードで確かめ、本物の違いとみたものだけ少数側として足す (同じく上限には数えない)
+                // 刈った枝・潰した泡・通した少数側の k-mer も控えへ移っているので、もう少数側として残した違いと k-mer を共有するものは除く
+                HashSet<string> l_残したkmer = new(StringComparer.Ordinal);
+                foreach (var l_泡 in p_変異)
+                {
+                    for (var l_位置 = 0; l_位置 + p_索引.A_k長 <= l_泡.A_少数側の道.Length; l_位置++)
+                    {
+                        _ = l_残したkmer.Add(UnitigBuilder.Get_正規向き(l_泡.A_少数側の道.Substring(l_位置, p_索引.A_k長)));
+                    }
+                }
+
+                p_変異.AddRange(MinorPathRescuer.Get_拾い直した変異(l_unitig群, p_索引, p_深さ計, l_残したkmer));
+            }
             return l_unitig群;
         }
 

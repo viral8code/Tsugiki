@@ -18,6 +18,11 @@
         /// </summary>
         public double A_割合 => this.A_少数側の深さ / Math.Max(1D, this.A_多数側の深さ + this.A_少数側の深さ);
 
+        /// <summary>
+        /// 組み上げに使う索引のカットオフ未満で落ちていた少数側を、元のリードで確かめて拾い直したものか
+        /// </summary>
+        public bool A_Is拾い直した { get; init; }
+
         #endregion
     }
 }

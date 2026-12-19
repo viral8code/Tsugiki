@@ -37,6 +37,11 @@ namespace Tsugiki.Cores.Pipeline
         private const string C_出力先が既にあるメッセージ = "Output directory already exists; choose a new -t directory";
 
         /// <summary>
+        /// 通した少数側の割合の合計がこれを超えた配列に、株が混ざっているかもしれない印 (mixture=possible) を付ける
+        /// </summary>
+        public const double C_混ざりの恐れの割合の合計 = 0.5D;
+
+        /// <summary>
         /// 一時ディレクトリの中で塩基列の控えを置くディレクトリ名
         /// </summary>
         private const string C_塩基列控えの置き場所名 = "bases";
@@ -229,17 +234,19 @@ namespace Tsugiki.Cores.Pipeline
             Logger.V_出力(メッセージID.kmerカットオフ適用);
             using (new StageTimer($"cutoff k={p_引数.A_k長}"))
             {
-                l_kmerインデックス.V_適用_カットオフ(p_引数.A_kmerカットオフ);
+                // カットオフ未満でも 2 回以上出た k-mer は、少数側の道を拾い直すために泡を片付けるまで控えておく
+                // (切る書き方では拾い直さない。本物の違いの泡はどれも切るので、薄い違いまで拾うと配列が細かく切れる)
+                l_kmerインデックス.V_適用_カットオフ(p_引数.A_kmerカットオフ, p_引数.A_変異の書き方 == 変異の書き方.通す ? MinorPathRescuer.C_控えの下限 : 0UL);
             }
 
             KmerHistogram.V_出力_スペクトル(l_kmerインデックス.A_出現回数ヒストグラム, p_引数.A_k長, p_リード長);
-            V_出力_少数派の下限(ReadNormalizer.Get_深さの見積り(l_kmerインデックス.A_出現回数ヒストグラム), p_引数.A_kmerカットオフ);
-            l_kmerインデックス.V_解放_控え();
+            V_出力_少数派の下限(ReadNormalizer.Get_深さの見積り(l_kmerインデックス.A_出現回数ヒストグラム), p_引数.A_kmerカットオフ, p_引数.A_変異の書き方 == 変異の書き方.通す);
             Logger.V_出力_タイムスタンプ();
             Logger.V_出力(メッセージID.Unitig構築開始);
             // 誤りの枝の木と泡の深さは、元のリードで鎖ごとに数え直す (間引いた索引では比が崩れ、鎖の偏りも見えない)
             var l_深さ計 = new OriginalDepthMeter(l_kmerインデックス, KmerCounting.Get_ファイル群(p_引数).Select(x => x.A_パス));
             var l_刈ったunitig群 = TipClipper.Get_先端を刈ったunitig群(l_kmerインデックス, l_深さ計, p_引数.A_変異の書き方 == 変異の書き方.通す, out var l_潰した泡, out var l_変異, out var l_折り返し);
+            l_kmerインデックス.V_解放_控え();
             var l_unitig群 = FigureEightSplitter.Get_8の字を分けたunitig群(l_刈ったunitig群, p_引数.A_k長);
             List<形を決めた配列> l_配列群;
             using (new StageTimer("topology"))
@@ -346,6 +353,12 @@ namespace Tsugiki.Cores.Pipeline
                 _ = l_見出し.Append(FormattableString.Invariant($" variants={p_配列.A_少数側の数}"));
             }
 
+            // 通した少数側の割合の合計が半分を超えると、多数側の塩基をすべて持つ株が半分以上いるとは言えない (株が混ざっているかもしれない)
+            if (p_配列.A_少数側の割合の合計 > C_混ざりの恐れの割合の合計)
+            {
+                _ = l_見出し.Append(" mixture=possible");
+            }
+
             if (p_配列.A_変異の枝 is { } l_枝)
             {
                 _ = l_見出し.Append(FormattableString.Invariant($" variant=branch variant_fraction={l_枝.A_割合:F3} bubble={l_枝.A_泡番号}"));
@@ -360,6 +373,10 @@ namespace Tsugiki.Cores.Pipeline
                 }
 
                 _ = l_見出し.Append(FormattableString.Invariant($" variant_fraction={l_少数側.A_割合:F3} variant_type={Get_違いの種類名(l_少数側.A_種類)}"));
+                if (l_少数側.A_Is拾い直した)
+                {
+                    _ = l_見出し.Append(" rescued=true");
+                }
             }
 
             return l_見出し.ToString();
@@ -385,7 +402,8 @@ namespace Tsugiki.Cores.Pipeline
         /// </summary>
         /// <param name="p_深さ">組み上げに使う索引の k-mer の深さの見積り</param>
         /// <param name="p_カットオフ">k-mer のカットオフ</param>
-        private static void V_出力_少数派の下限(ulong p_深さ, ulong p_カットオフ)
+        /// <param name="p_Is拾い直す">カットオフ未満の少数側を拾い直すか (多数側を通す書き方)</param>
+        private static void V_出力_少数派の下限(ulong p_深さ, ulong p_カットオフ, bool p_Is拾い直す)
         {
             // 深さの見積りが宿主などに引っ張られて本体の深さを表さないときは、意味のある目安にならないので書かない
             var l_下限 = Math.Max(Consts.変異の最小割合, (double)p_カットオフ / p_深さ);
@@ -394,7 +412,7 @@ namespace Tsugiki.Cores.Pipeline
                 return;
             }
 
-            Logger.V_出力(メッセージID.少数派の下限, l_下限 * 100D, p_カットオフ, (double)p_深さ, Consts.変異の最小割合 * 100D);
+            Logger.V_出力(p_Is拾い直す ? メッセージID.少数派の下限_拾い直す : メッセージID.少数派の下限, l_下限 * 100D, p_カットオフ, (double)p_深さ, Consts.変異の最小割合 * 100D);
         }
 
         /// <summary>
@@ -428,22 +446,24 @@ namespace Tsugiki.Cores.Pipeline
 
             List<形を決めた配列> l_少数側群 = [];
             var l_数 = new int[l_結果.Count];
+            var l_割合の合計 = new double[l_結果.Count];
             foreach (var l_泡 in p_変異.Where(static x => x.A_Is通した))
             {
                 var (l_親, l_位置, l_少数側) = Get_親と位置(l_結果, l_泡, p_k長);
                 if (l_親 is { } l_親番)
                 {
                     l_数[l_親番]++;
+                    l_割合の合計[l_親番] += l_泡.A_割合;
                 }
 
-                l_少数側群.Add(new 形を決めた配列(l_少数側, 配列の形.断片) { A_少数側 = new 少数側の印(l_親 + 1, l_位置, l_泡.A_割合, l_泡.A_種類) });
+                l_少数側群.Add(new 形を決めた配列(l_少数側, 配列の形.断片) { A_少数側 = new 少数側の印(l_親 + 1, l_位置, l_泡.A_割合, l_泡.A_種類, l_泡.A_Is拾い直した) });
             }
 
             for (var l_番 = 0; l_番 < l_結果.Count; l_番++)
             {
                 if (l_数[l_番] > 0)
                 {
-                    l_結果[l_番] = l_結果[l_番] with { A_少数側の数 = l_数[l_番] };
+                    l_結果[l_番] = l_結果[l_番] with { A_少数側の数 = l_数[l_番], A_少数側の割合の合計 = l_割合の合計[l_番] };
                 }
             }
 

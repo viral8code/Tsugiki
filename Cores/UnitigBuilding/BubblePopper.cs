@@ -83,6 +83,17 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// </summary>
         public const int C_その他の泡の長さの倍率 = 3;
 
+        /// <summary>
+        /// 鎖の偏りを比で見るとき、浅い側の鎖が見込みのこの倍未満なら片鎖とみる
+        /// </summary>
+        /// <remarks>0.3 にすると、割合が 0.25 以上の泡では、今の判定で片鎖なら比でも片鎖になる (比で見て新しく本物とみる違いは 0.25 未満に限られる)</remarks>
+        public const double C_比で見る片鎖の比 = 0.3D;
+
+        /// <summary>
+        /// 鎖の偏りを比で見るとき、浅い側の鎖の深さがこれ未満なら片鎖とみる
+        /// </summary>
+        public const double C_比で見る片鎖の最小深さ = 3D;
+
         #endregion
 
         #region 公開メソッド
@@ -151,8 +162,29 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <returns>判定</returns>
         public static 泡の判定 Get_判定(string p_道1, string p_道2, 泡の種類 p_種類, 鎖ごとの深さ p_深さ1, 鎖ごとの深さ p_深さ2)
         {
+            return Get_判定(p_道1, p_道2, p_種類, p_深さ1, p_深さ2, p_Is比で片鎖を見る: false);
+        }
+
+        /// <summary>
+        /// 泡の 2 本の道の深さから、読み誤りか本物の違いかを決める (鎖の偏りを、深い側の鎖ごとの深さとの比でも見るか選ぶ)
+        /// </summary>
+        /// <remarks>
+        /// 片鎖の判定 (鎖ごとの深さ.Is片鎖に偏る) は、浅い側のどちらかの鎖が深い側のその鎖の 1 割以下かを見るので、
+        /// 割合が 1 割ほどより少ない違いは両鎖に釣り合って出ても片鎖とみなされる。比でも見るときは、それに加えて、
+        /// 浅い側の合計を深い側の鎖の割合で分けた期待値に対し、どちらかの鎖が C_比で見る片鎖の比 倍未満か C_比で見る片鎖の最小深さ 未満のときだけ片鎖とする。
+        /// 今の判定で片鎖にならない泡の扱いは変わらない。
+        /// </remarks>
+        /// <param name="p_道1">道</param>
+        /// <param name="p_道2">もう 1 本の道</param>
+        /// <param name="p_種類">違いの種類</param>
+        /// <param name="p_深さ1">道の深さ</param>
+        /// <param name="p_深さ2">もう 1 本の道の深さ</param>
+        /// <param name="p_Is比で片鎖を見る">鎖の偏りを比でも見るか</param>
+        /// <returns>判定</returns>
+        public static 泡の判定 Get_判定(string p_道1, string p_道2, 泡の種類 p_種類, 鎖ごとの深さ p_深さ1, 鎖ごとの深さ p_深さ2, bool p_Is比で片鎖を見る)
+        {
             var (l_深い, l_浅い, l_深い深さ, l_浅い深さ) = Get_深い順(p_道1, p_道2, p_深さ1, p_深さ2);
-            var l_Is片鎖 = l_浅い深さ.Is片鎖に偏る(l_深い深さ);
+            var l_Is片鎖 = l_浅い深さ.Is片鎖に偏る(l_深い深さ) && (!p_Is比で片鎖を見る || Is比で片鎖に偏る(l_浅い深さ, l_深い深さ));
             if (p_種類 == 泡の種類.ホモポリマー && Get_ホモポリマーの長さ(l_深い, l_浅い) >= C_長いホモポリマーの最短)
             {
                 // 長い連続の長さ違いは本物の違いと見分けられないので、今までどおり深さの比で潰す
@@ -304,6 +336,24 @@ namespace Tsugiki.Cores.UnitigBuilding
             }
 
             return Math.Abs(l_浅い割合 - l_深い割合) <= C_鎖の割合の許容 + (1D / Math.Sqrt(p_浅い.A_合計));
+        }
+
+        /// <summary>
+        /// 浅い側のどちらかの鎖が、深い側の鎖の割合から見込む深さより明らかに少ないか
+        /// </summary>
+        /// <param name="p_浅い">浅い側の深さ</param>
+        /// <param name="p_深い">深い側の深さ</param>
+        /// <returns>見込みの C_比で見る片鎖の比 倍未満か、C_比で見る片鎖の最小深さ 未満の鎖があれば真 (鎖ごとの値が分からなければ偽)</returns>
+        private static bool Is比で片鎖に偏る(鎖ごとの深さ p_浅い, 鎖ごとの深さ p_深い)
+        {
+            if (p_浅い.A_順鎖 is not { } l_浅い順 || p_浅い.A_逆鎖 is not { } l_浅い逆 || p_深い.A_順鎖 is not { } l_深い順 || p_深い.A_逆鎖 is not { } l_深い逆 || l_深い順 + l_深い逆 <= 0D)
+            {
+                return false;
+            }
+
+            var l_見込み順 = p_浅い.A_合計 * l_深い順 / (l_深い順 + l_深い逆);
+            var l_見込み逆 = p_浅い.A_合計 * l_深い逆 / (l_深い順 + l_深い逆);
+            return l_浅い順 < C_比で見る片鎖の比 * l_見込み順 || l_浅い逆 < C_比で見る片鎖の比 * l_見込み逆 || l_浅い順 < C_比で見る片鎖の最小深さ || l_浅い逆 < C_比で見る片鎖の最小深さ;
         }
 
         /// <summary>

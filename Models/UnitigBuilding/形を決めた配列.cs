@@ -34,6 +34,11 @@
         public int A_少数側の数 { get; init; }
 
         /// <summary>
+        /// 配列を通る多数側の道から別の配列に書き出した少数側の、割合の合計
+        /// </summary>
+        public double A_少数側の割合の合計 { get; init; }
+
+        /// <summary>
         /// 少数側の配列なら、その印 (そうでなければ null)
         /// </summary>
         public 少数側の印? A_少数側 { get; init; }

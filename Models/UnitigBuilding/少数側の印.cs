@@ -7,5 +7,6 @@
     /// <param name="A_位置">親の配列の中で、最初に違う塩基の位置 (1 から、親がなければ null)</param>
     /// <param name="A_割合">少数側の割合</param>
     /// <param name="A_種類">違いの種類</param>
-    internal sealed record 少数側の印(int? A_親番号, int? A_位置, double A_割合, 泡の種類 A_種類);
+    /// <param name="A_Is拾い直した">カットオフ未満で落ちていたのを、元のリードで確かめて拾い直したものか</param>
+    internal sealed record 少数側の印(int? A_親番号, int? A_位置, double A_割合, 泡の種類 A_種類, bool A_Is拾い直した = false);
 }

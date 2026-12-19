@@ -632,10 +632,45 @@ namespace Tsugiki.Utilities
         /// <summary>
         /// kmer を信頼できる k-mer 集合から除去する (順鎖・逆鎖どちらの向きで渡してもよい)
         /// </summary>
+        /// <remarks>
+        /// カットオフ未満の k-mer を控えているときは、除いた k-mer も出現回数ごと控えへ移す
+        /// (刈った枝や潰した泡の k-mer にも、少数側の道を拾い直すときに見る、カットオフすれすれの本物の違いが混ざるため)。
+        /// </remarks>
         /// <param name="p_kmer"></param>
         public void V_除去(ReadOnlySpan<byte> p_kmer)
         {
-            _ = this._Is小経路使用 ? this._信頼kmer_小!.Remove(Get_正規形_小(p_kmer)) : this._Is中経路使用 ? this._信頼kmer_中!.Remove(Get_正規形_中(p_kmer)) : this._Is長経路使用 ? this._信頼kmer_長!.Remove(Get_正規形_長(p_kmer)) : this._信頼kmer_大!.Remove(KmerKey.Get_正規形(p_kmer));
+            if (this._Is小経路使用)
+            {
+                var l_鍵 = Get_正規形_小(p_kmer);
+                if (this._信頼kmer_小!.Remove(l_鍵, out var l_回数) && this._控えkmer_小 is { } l_控え)
+                {
+                    l_控え[l_鍵] = l_回数;
+                }
+            }
+            else if (this._Is中経路使用)
+            {
+                var l_鍵 = Get_正規形_中(p_kmer);
+                if (this._信頼kmer_中!.Remove(l_鍵, out var l_回数) && this._控えkmer_中 is { } l_控え)
+                {
+                    l_控え[l_鍵] = l_回数;
+                }
+            }
+            else if (this._Is長経路使用)
+            {
+                var l_鍵 = Get_正規形_長(p_kmer);
+                if (this._信頼kmer_長!.Remove(l_鍵, out var l_回数) && this._控えkmer_長 is { } l_控え)
+                {
+                    l_控え[l_鍵] = l_回数;
+                }
+            }
+            else
+            {
+                var l_鍵 = KmerKey.Get_正規形(p_kmer);
+                if (this._信頼kmer_大!.Remove(l_鍵, out var l_回数) && this._控えkmer_大 is { } l_控え)
+                {
+                    l_控え[l_鍵] = l_回数;
+                }
+            }
         }
 
         /// <summary>
