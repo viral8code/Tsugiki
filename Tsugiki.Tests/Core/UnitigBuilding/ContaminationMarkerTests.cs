@@ -127,6 +127,23 @@ namespace Tsugiki.Tests.Core.UnitigBuilding
         }
 
         /// <summary>
+        /// 本体の成分が全体の半分に満たなくても、本体より極端に浅い配列 (宿主の RNA など) には印を付ける
+        /// </summary>
+        [Fact]
+        public void Get_判定群_本体が小さくても極端に浅ければ印()
+        {
+            var l_乱数 = new Random(C_乱数の種);
+            List<(string, long)> l_配列群 = [(Get_乱数配列(l_乱数, 3_000), 100L)];
+            l_配列群.AddRange(Enumerable.Range(0, 10).Select(_ => (Get_乱数配列(l_乱数, 1_000), 1L)));
+            l_配列群.Add((Get_乱数配列(l_乱数, 1_000), 10L));
+            var l_判定 = Get_判定(l_配列群);
+
+            Assert.False(l_判定[0].A_Is混入の疑い);
+            Assert.All(l_判定.Skip(1).Take(10), static x => Assert.True(x.A_Is混入の疑い));
+            Assert.False(l_判定[11].A_Is混入の疑い);
+        }
+
+        /// <summary>
         /// 本体の一部が 2 倍の深さでも (末端反復など)、基準は窓ごとの中央値なので本体の相対深さは 1 のまま
         /// </summary>
         [Fact]
