@@ -94,6 +94,10 @@ namespace Tsugiki.Commons
             [メッセージID.本体が最長でない] = "[Warn] The component with the most reads ({0} bp in total) is not the longest one; check whether the main genome was chosen correctly",
             [メッセージID.深い別成分] = "[Warn] Component {0} ({1} bp) is not joined to the main genome and is {2:F1}x as deep; it may be a vector, plasmid, satellite or defective genome",
             [メッセージID.混入の判定を見送った] = "[Info] The main genome component holds only {0} bp of the {1} bp in sequences of 200 bp or more (it may be fragmented, or the host may dominate), so no sequence was marked as contamination",
+            [メッセージID.本体グループ] = "[Info] Grouped {0} unconnected components of similar depth as the main genome ({1:N0} bp in total, depth {2:F2}-{3:F2} of the seed). This may be a segmented genome; the number of components need not equal the number of segments",
+            [メッセージID.本体グループが多すぎる] = "[Info] Too many components ({0}, {1:N0} bp) have a depth close to the main genome (likely host); kept the main genome as a single component",
+            [メッセージID.背景から本体を移した] = "[Info] Found a cell-sized background ({0} components, {1:N0} bp, likely host) and moved the main genome to the deeper minority ({2:F1}x as deep)",
+            [メッセージID.背景だけ] = "[Warn] Found a cell-sized background ({0} components, {1:N0} bp) and no deeper minority; the sample may be host only, or a giant virus",
             [メッセージID.ヘルプ_ログ水準] = "Console log verbosity level (default: {0}); full log is always saved to {1} in temp directory",
         };
 
@@ -182,6 +186,10 @@ namespace Tsugiki.Commons
             [メッセージID.本体が最長でない] = "[Warn] リードの最も多い成分 (総長 {0} bp) が最も長い成分ではない。本体の選び方が正しいか確かめてください",
             [メッセージID.深い別成分] = "[Warn] 成分 {0} ({1} bp) は本体と繋がらず、深さが本体の {2:F1} 倍ある。ベクター、プラスミド、サテライト、欠損ゲノムの可能性がある",
             [メッセージID.混入の判定を見送った] = "[Info] 本体の成分が、200 bp 以上の配列の総長 {1} bp のうち {0} bp しかない (本体が断片に切れているか、宿主が多い) ため、混入の印は付けなかった",
+            [メッセージID.本体グループ] = "[Info] 本体と深さの近い、繋がらない成分 {0} 個を本体グループにまとめた (合計 {1:N0} bp、深さは種の {2:F2}-{3:F2} 倍)。分節ゲノムかもしれない (成分の数は分節の数と一致しないことがある)",
+            [メッセージID.本体グループが多すぎる] = "[Info] 本体と深さの近い成分が多すぎる ({0} 個、{1:N0} bp、宿主らしい) ため、本体は 1 つの成分のままにした",
+            [メッセージID.背景から本体を移した] = "[Info] 細胞の大きさの背景 ({0} 成分、{1:N0} bp、宿主らしい) があり、より深い少数派 ({2:F1} 倍) を本体にした",
+            [メッセージID.背景だけ] = "[Warn] 細胞の大きさの背景 ({0} 成分、{1:N0} bp) があり、より深い少数派がない。宿主だけの試料か、巨大ウイルスかもしれない",
             [メッセージID.ヘルプ_ログ水準] = "コンソールへのログ出力詳細度 (デフォルト: {0})。一時ディレクトリの {1} には常時全ログを保存",
         };
 
@@ -270,6 +278,10 @@ namespace Tsugiki.Commons
             [メッセージID.本体が最長でない] = "[Warn] read 最多的组分 (总长 {0} bp) 不是最长的组分；请确认主基因组的选择是否正确",
             [メッセージID.深い別成分] = "[Warn] 组分 {0} ({1} bp) 未与主基因组相连，深度为主基因组的 {2:F1} 倍；可能是载体、质粒、卫星或缺陷基因组",
             [メッセージID.混入の判定を見送った] = "[Info] 主基因组组分在 200 bp 以上序列的总长 {1} bp 中仅占 {0} bp (主基因组可能已碎片化，或宿主占多数)，因此未标记任何污染序列",
+            [メッセージID.本体グループ] = "[Info] 已将 {0} 个深度相近、互不相连的成分归为主体组 (合计 {1:N0} bp，深度为种子的 {2:F2}-{3:F2} 倍)。可能是分节基因组 (成分数不一定等于分节数)",
+            [メッセージID.本体グループが多すぎる] = "[Info] 与主体深度相近的成分过多 ({0} 个，{1:N0} bp，疑似宿主)，主体保持为单一成分",
+            [メッセージID.背景から本体を移した] = "[Info] 发现细胞规模的背景 ({0} 个成分，{1:N0} bp，疑似宿主)，已将更深的少数部分 ({2:F1} 倍) 作为主体",
+            [メッセージID.背景だけ] = "[Warn] 发现细胞规模的背景 ({0} 个成分，{1:N0} bp) 但没有更深的少数部分，样本可能仅含宿主，或为巨型病毒",
             [メッセージID.ヘルプ_ログ水準] = "控制台日志详细程度 (默认：{0})；临时目录中的 {1} 始终保留完整日志",
         };
 

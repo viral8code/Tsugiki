@@ -19,7 +19,16 @@ namespace Tsugiki.Cores.UnitigBuilding
     /// - 本体の成分が、C_判定する長さの下限 以上の配列の総長の C_本体の割合の下限 に満たなければ、どれにも印を付けない
     ///   (本体が多くの断片に切れていると、本体の成分の深さが基準にならず、浅く出た本体の断片に印が付いてしまうため。38 bp のリードの SPO1 で起きた)
     /// 深い別成分 (ベクター、プラスミド、サテライトかもしれない) には印を付けず、成分の番号と相対深さだけを書く。
-    /// 分節ウイルスで深さの低い分節にも印が付きうるので、印は「疑い」に留める。
+    ///
+    /// 分節ゲノム (インフルエンザ、phi6 など) では、分節どうしが繋がらず別の成分になる。そこで本体を 1 つの成分ではなく「本体グループ」とする。
+    /// - 種: リードの始まりが最も多い成分 (C_グループに入る長さ 以上)
+    /// - グループ: 種の深さの 1/C_グループの深さの幅 倍から C_グループの深さの幅 倍に入る、C_グループに入る長さ 以上の成分 (繋がっていなくてよい)。
+    ///   種から順に近い成分を繋いでいく方法は、宿主の断片が鎖のように入り込むので使わない
+    /// - 足した成分が C_グループに足す成分の上限 を超えるか、足した長さが C_グループに足す長さの上限 を超えれば、深さの近い断片が多すぎる (宿主らしい) として種だけに戻す
+    /// - 宿主が読みの大半を占める試料: 種の深さの 1/2 倍から 2 倍に入る成分の総長が C_背景の総長 以上なら細胞の大きさの背景とみなし、
+    ///   種の C_背景より深い倍率 倍以上の深さの成分が合わせて C_深い少数派の総長 以上あれば、その中でリードの始まりが最も多いものを種にし直す
+    ///   (このときは本体グループの総長の割合で判定を見送らない)
+    /// 相対深さの基準は本体グループの窓の密度の中央値とする。分節の数は成分の数と一致しない (1 つの分節が切れて複数の成分になる) ので、分節とは書かない。
     /// </remarks>
     internal static class ContaminationMarker
     {
@@ -80,6 +89,46 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// </summary>
         public const int C_深い別成分の長さ = 1_000;
 
+        /// <summary>
+        /// 本体グループに入れる成分の総長の下限 (塩基)
+        /// </summary>
+        public const int C_グループに入る長さ = 500;
+
+        /// <summary>
+        /// 本体グループに入れる深さの幅 (種の深さの何倍までか、逆数で浅い側)
+        /// </summary>
+        public const double C_グループの深さの幅 = 5D;
+
+        /// <summary>
+        /// 本体グループに足す成分の数の上限 (超えれば種だけに戻す)
+        /// </summary>
+        public const int C_グループに足す成分の上限 = 40;
+
+        /// <summary>
+        /// 本体グループに足す成分の総長の上限 (塩基、超えれば種だけに戻す)
+        /// </summary>
+        public const long C_グループに足す長さの上限 = 40_000L;
+
+        /// <summary>
+        /// 細胞の大きさの背景 (宿主のゲノム) とみなす、種と深さの近い成分の総長 (塩基)
+        /// </summary>
+        public const long C_背景の総長 = 1_000_000L;
+
+        /// <summary>
+        /// 背景の幅 (種の深さの何倍までを背景と同じ深さとみるか、逆数で浅い側)
+        /// </summary>
+        public const double C_背景の深さの幅 = 2D;
+
+        /// <summary>
+        /// 背景より深い少数派を本体とみなす深さの倍率
+        /// </summary>
+        public const double C_背景より深い倍率 = 3D;
+
+        /// <summary>
+        /// 本体とみなす深い少数派の総長の下限 (塩基)
+        /// </summary>
+        public const long C_深い少数派の総長 = 1_000L;
+
         #endregion
 
         #region 公開メソッド
@@ -113,8 +162,11 @@ namespace Tsugiki.Cores.UnitigBuilding
             }
 
             var l_本体 = l_成分の始まり.OrderByDescending(static x => x.Value).ThenBy(static x => x.Key).First().Key;
-            var l_本体の窓 = Enumerable.Range(0, l_数).Where(x => l_成分[x] == l_本体).SelectMany(x => Get_窓の密度(p_始まり群[x])).ToList();
-            var l_基準 = l_本体の窓.Count >= C_中央値に要る窓の数 ? Get_中央値(l_本体の窓) : (l_成分の位置数[l_本体] > 0 ? (double)l_成分の始まり[l_本体] / l_成分の位置数[l_本体] : 0D);
+            var l_成分の深さ = l_成分の始まり.Keys.ToDictionary(x => x, x => Get_群の深さ([x], l_成分, p_始まり群, l_成分の始まり, l_成分の位置数));
+            var (l_種, l_グループ, l_Is背景) = Get_本体グループ(l_本体, l_成分の始まり, l_成分の長さ, l_成分の深さ);
+            l_本体 = l_種;
+            var l_グループの長さ = l_グループ.Sum(x => l_成分の長さ[x]);
+            var l_基準 = Get_群の深さ(l_グループ, l_成分, p_始まり群, l_成分の始まり, l_成分の位置数);
             var l_番号の付け替え = new Dictionary<int, int> { [l_本体] = 1 };
             foreach (var l_c in l_成分)
             {
@@ -124,14 +176,14 @@ namespace Tsugiki.Cores.UnitigBuilding
                 }
             }
 
-            if (l_成分の長さ.Any(x => x.Key != l_本体 && x.Value > l_成分の長さ[l_本体]))
+            if (!l_Is背景 && l_グループ.Count == 1 && l_成分の長さ.Any(x => x.Key != l_本体 && x.Value > l_成分の長さ[l_本体]))
             {
                 Logger.V_出力(メッセージID.本体が最長でない, l_成分の長さ[l_本体]);
             }
 
             var l_判定する総長 = Enumerable.Range(0, l_数).Where(x => p_長さ群[x] >= C_判定する長さの下限).Sum(x => (long)p_長さ群[x]);
-            var l_本体の判定する長さ = Enumerable.Range(0, l_数).Where(x => l_成分[x] == l_本体 && p_長さ群[x] >= C_判定する長さの下限).Sum(x => (long)p_長さ群[x]);
-            var l_Is判定する = l_本体の判定する長さ >= C_本体の割合の下限 * l_判定する総長;
+            var l_本体の判定する長さ = Enumerable.Range(0, l_数).Where(x => l_グループ.Contains(l_成分[x]) && p_長さ群[x] >= C_判定する長さの下限).Sum(x => (long)p_長さ群[x]);
+            var l_Is判定する = l_Is背景 || l_本体の判定する長さ >= C_本体の割合の下限 * l_判定する総長;
             if (!l_Is判定する)
             {
                 Logger.V_出力(メッセージID.混入の判定を見送った, l_本体の判定する長さ, l_判定する総長);
@@ -144,21 +196,21 @@ namespace Tsugiki.Cores.UnitigBuilding
                 var l_密度 = Get_密度(p_始まり群[l_番号]);
                 double? l_相対 = l_基準 > 0D && l_密度 is { } l_d ? l_d / l_基準 : null;
                 var l_成分の相対 = l_基準 > 0D && l_成分の位置数[l_c] > 0 ? (double)l_成分の始まり[l_c] / l_成分の位置数[l_c] / l_基準 : double.NaN;
-                var l_Is長い = l_成分の長さ[l_c] >= C_長い成分の長さ || l_成分の長さ[l_c] >= C_長い成分の割合 * l_成分の長さ[l_本体];
+                var l_Is長い = l_成分の長さ[l_c] >= C_長い成分の長さ || l_成分の長さ[l_c] >= C_長い成分の割合 * l_グループの長さ;
                 var l_上限 = l_Is長い ? C_長い成分の浅さの上限 : C_浅さの上限;
                 var l_Is疑い = l_Is判定する
-                    && l_c != l_本体
-                    && l_成分の長さ[l_c] <= l_成分の長さ[l_本体]
+                    && !l_グループ.Contains(l_c)
+                    && (l_Is背景 || l_成分の長さ[l_c] <= l_グループの長さ)
                     && p_長さ群[l_番号] >= C_判定する長さの下限
                     && l_基準 * p_始まり群[l_番号].A_置ける位置数 >= C_判定に要る始まり
                     && l_相対 < l_上限
                     && l_成分の相対 < l_上限;
-                l_結果.Add(new 混入の判定(l_番号の付け替え[l_c], l_相対, l_Is疑い));
+                l_結果.Add(new 混入の判定(l_番号の付け替え[l_c], l_相対, l_Is疑い, l_グループ.Count > 1 && l_グループ.Contains(l_c)));
             }
 
             foreach (var l_c in l_成分.Distinct())
             {
-                if (l_c != l_本体 && l_成分の長さ[l_c] >= C_深い別成分の長さ && l_基準 > 0D && l_成分の位置数[l_c] > 0 && (double)l_成分の始まり[l_c] / l_成分の位置数[l_c] / l_基準 >= C_深い別成分の深さ)
+                if (!l_グループ.Contains(l_c) && l_成分の長さ[l_c] >= C_深い別成分の長さ && l_基準 > 0D && l_成分の位置数[l_c] > 0 && (double)l_成分の始まり[l_c] / l_成分の位置数[l_c] / l_基準 >= C_深い別成分の深さ)
                 {
                     Logger.V_出力(メッセージID.深い別成分, l_番号の付け替え[l_c], l_成分の長さ[l_c], (double)l_成分の始まり[l_c] / l_成分の位置数[l_c] / l_基準);
                 }
@@ -193,6 +245,94 @@ namespace Tsugiki.Cores.UnitigBuilding
         #endregion
 
         #region 内部メソッド
+
+        /// <summary>
+        /// 種から本体グループを決める (宿主が読みの大半を占めれば、深い少数派へ種を移す)
+        /// </summary>
+        /// <param name="p_種">リードの始まりが最も多い成分</param>
+        /// <param name="p_成分の始まり">成分ごとのリードの始まりの総数</param>
+        /// <param name="p_成分の長さ">成分ごとの総長</param>
+        /// <param name="p_成分の深さ">成分ごとの深さ</param>
+        /// <returns>種、本体グループの成分 (種を含む)、宿主の背景を見つけて種を移したか</returns>
+        private static (int A_種, HashSet<int> A_グループ, bool A_Is背景) Get_本体グループ(int p_種, Dictionary<int, long> p_成分の始まり, Dictionary<int, long> p_成分の長さ, Dictionary<int, double> p_成分の深さ)
+        {
+            var l_候補 = p_成分の長さ.Where(x => x.Value >= C_グループに入る長さ && p_成分の深さ[x.Key] > 0D).Select(x => x.Key).ToList();
+            var l_種 = p_種;
+            var l_Is背景 = false;
+            var l_種の深さ = p_成分の深さ[l_種];
+            if (l_種の深さ <= 0D || !l_候補.Contains(l_種))
+            {
+                return (l_種, [l_種], false);
+            }
+
+            var l_背景 = l_候補.Where(x => Is幅に入る(p_成分の深さ[x], l_種の深さ, C_背景の深さの幅)).ToList();
+            var l_背景の長さ = l_背景.Sum(x => p_成分の長さ[x]);
+            if (l_背景の長さ >= C_背景の総長)
+            {
+                var l_深い = l_候補.Where(x => p_成分の深さ[x] >= C_背景より深い倍率 * l_種の深さ).ToList();
+                if (l_深い.Sum(x => p_成分の長さ[x]) >= C_深い少数派の総長)
+                {
+                    l_種 = l_深い.OrderByDescending(x => p_成分の始まり[x]).ThenBy(x => x).First();
+                    l_Is背景 = true;
+                    Logger.V_出力(メッセージID.背景から本体を移した, l_背景.Count, l_背景の長さ, p_成分の深さ[l_種] / l_種の深さ);
+                    l_種の深さ = p_成分の深さ[l_種];
+                }
+                else
+                {
+                    Logger.V_出力(メッセージID.背景だけ, l_背景.Count, l_背景の長さ);
+                }
+            }
+
+            var l_グループ = l_候補.Where(x => Is幅に入る(p_成分の深さ[x], l_種の深さ, C_グループの深さの幅) && (!l_Is背景 || !l_背景.Contains(x))).ToHashSet();
+            _ = l_グループ.Add(l_種);
+            var l_足した長さ = l_グループ.Where(x => x != l_種).Sum(x => p_成分の長さ[x]);
+            if (l_グループ.Count - 1 > C_グループに足す成分の上限 || l_足した長さ > C_グループに足す長さの上限)
+            {
+                Logger.V_出力(メッセージID.本体グループが多すぎる, l_グループ.Count - 1, l_足した長さ);
+                return (l_種, [l_種], l_Is背景);
+            }
+
+            if (l_グループ.Count > 1)
+            {
+                var l_深さ群 = l_グループ.Select(x => p_成分の深さ[x] / l_種の深さ).ToList();
+                Logger.V_出力(メッセージID.本体グループ, l_グループ.Count, l_グループ.Sum(x => p_成分の長さ[x]), l_深さ群.Min(), l_深さ群.Max());
+            }
+
+            return (l_種, l_グループ, l_Is背景);
+        }
+
+        /// <summary>
+        /// 値が、基準の 1/幅 倍から 幅 倍に入るか
+        /// </summary>
+        /// <param name="p_値">値</param>
+        /// <param name="p_基準">基準</param>
+        /// <param name="p_幅">幅 (倍)</param>
+        /// <returns>入れば真</returns>
+        private static bool Is幅に入る(double p_値, double p_基準, double p_幅)
+        {
+            return p_値 >= p_基準 / p_幅 && p_値 <= p_基準 * p_幅;
+        }
+
+        /// <summary>
+        /// 成分の集まりの深さ (窓が足りれば窓ごとの密度の中央値、足りなければ全体の密度)
+        /// </summary>
+        /// <param name="p_成分群">成分の代表</param>
+        /// <param name="p_成分">配列ごとの成分の代表</param>
+        /// <param name="p_始まり群">配列ごとのリードの始まり</param>
+        /// <param name="p_成分の始まり">成分ごとのリードの始まりの総数</param>
+        /// <param name="p_成分の位置数">成分ごとの錨を置ける位置の数</param>
+        /// <returns>1 位置あたりの始まりの数</returns>
+        private static double Get_群の深さ(IReadOnlyCollection<int> p_成分群, int[] p_成分, IReadOnlyList<リードの始まり> p_始まり群, Dictionary<int, long> p_成分の始まり, Dictionary<int, long> p_成分の位置数)
+        {
+            var l_窓 = Enumerable.Range(0, p_成分.Length).Where(x => p_成分群.Contains(p_成分[x])).SelectMany(x => Get_窓の密度(p_始まり群[x])).ToList();
+            if (l_窓.Count >= C_中央値に要る窓の数)
+            {
+                return Get_中央値(l_窓);
+            }
+
+            var l_位置数 = p_成分群.Sum(x => p_成分の位置数[x]);
+            return l_位置数 > 0 ? (double)p_成分群.Sum(x => p_成分の始まり[x]) / l_位置数 : 0D;
+        }
 
         /// <summary>
         /// 錨を置ける位置を C_窓の幅 ずつ区切った窓ごとの密度 (最後の半端な窓は、幅の半分以上あれば使う)

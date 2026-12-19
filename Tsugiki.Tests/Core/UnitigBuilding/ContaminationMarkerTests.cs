@@ -145,6 +145,59 @@ namespace Tsugiki.Tests.Core.UnitigBuilding
             Assert.Equal(1D, l_判定[0].A_相対深さ!.Value, 2);
         }
 
+        /// <summary>
+        /// 深さの近い、繋がらない成分 (分節) は本体グループにまとめ、どれにも印を付けず、浅い小さな混入には印を付ける
+        /// </summary>
+        [Fact]
+        public void Get_判定群_分節を本体グループにまとめる()
+        {
+            var l_乱数 = new Random(C_乱数の種);
+            List<(string, long)> l_配列群 = [(Get_乱数配列(l_乱数, 2_300), 10L)];
+            foreach (var (l_長さ, l_密度) in new[] { (2_300, 8L), (2_200, 6L), (1_700, 5L), (1_500, 4L), (1_400, 3L), (1_000, 3L), (900, 2L), })
+            {
+                l_配列群.Add((Get_乱数配列(l_乱数, l_長さ), l_密度));
+            }
+
+            l_配列群.Add((Get_乱数配列(l_乱数, 300), 1L));
+            var l_判定 = Get_判定(l_配列群);
+
+            Assert.All(l_判定.Take(8), static x => Assert.True(x.A_Is本体グループ && !x.A_Is混入の疑い));
+            Assert.False(l_判定[8].A_Is本体グループ);
+            Assert.True(l_判定[8].A_Is混入の疑い);
+        }
+
+        /// <summary>
+        /// 本体と深さの近い断片が多すぎれば (宿主らしい)、本体グループを作らない
+        /// </summary>
+        [Fact]
+        public void Get_判定群_深さの近い断片が多すぎれば本体グループにしない()
+        {
+            var l_乱数 = new Random(C_乱数の種);
+            List<(string, long)> l_配列群 = [(Get_乱数配列(l_乱数, 40_000), 10L)];
+            l_配列群.AddRange(Enumerable.Range(0, ContaminationMarker.C_グループに足す成分の上限 + 5).Select(_ => (Get_乱数配列(l_乱数, 1_000), 3L)));
+            var l_判定 = Get_判定(l_配列群);
+
+            Assert.DoesNotContain(l_判定, static x => x.A_Is本体グループ);
+            Assert.Equal(1D, l_判定[0].A_相対深さ!.Value, 2);
+        }
+
+        /// <summary>
+        /// 細胞の大きさの浅い背景 (宿主) が読みの大半を占めても、深い少数派 (ウイルス) を本体にし、背景に印を付ける
+        /// </summary>
+        [Fact]
+        public void Get_判定群_宿主の背景より深い少数派を本体にする()
+        {
+            var l_乱数 = new Random(C_乱数の種);
+            List<(string, long)> l_配列群 = [.. Enumerable.Range(0, 12).Select(_ => (Get_乱数配列(l_乱数, 100_000), 2L))];
+            l_配列群.AddRange(Enumerable.Range(0, 3).Select(_ => (Get_乱数配列(l_乱数, 3_000), 12L)));
+            var l_判定 = Get_判定(l_配列群);
+
+            Assert.All(l_判定.Take(12), static x => Assert.True(x.A_Is混入の疑い && !x.A_Is本体グループ));
+            Assert.All(l_判定.Skip(12), static x => Assert.True(x.A_Is本体グループ && !x.A_Is混入の疑い));
+            Assert.Equal(1D, l_判定[12].A_相対深さ!.Value, 2);
+            Assert.Contains(l_判定.Skip(12), static x => x.A_成分番号 == 1);
+        }
+
         #endregion
 
         #region 内部メソッド

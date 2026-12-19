@@ -305,6 +305,11 @@ namespace Tsugiki.Cores.Pipeline
                 }
 
                 _ = l_見出し.Append(FormattableString.Invariant($" component={l_混入.A_成分番号}"));
+                if (l_混入.A_Is本体グループ)
+                {
+                    _ = l_見出し.Append(" main_group=yes");
+                }
+
                 if (l_混入.A_Is混入の疑い)
                 {
                     _ = l_見出し.Append(" contamination=suspected");
