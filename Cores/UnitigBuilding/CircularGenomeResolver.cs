@@ -1,5 +1,4 @@
 ﻿using Tsugiki.Commons;
-using Tsugiki.IO;
 using Tsugiki.Models.Foundation;
 using Tsugiki.Models.UnitigBuilding;
 using Tsugiki.Utilities;
@@ -28,11 +27,6 @@ namespace Tsugiki.Cores.UnitigBuilding
         private const int C_周長の下限の倍率 = 2;
 
         /// <summary>
-        /// リードの始まりを環の上に置くのに使う配列の長さの上限 (1 つの ulong に収まる長さ)
-        /// </summary>
-        private const int C_錨の長さの上限 = 31;
-
-        /// <summary>
         /// 積み上がりとみなすリードの始まりの数の下限
         /// </summary>
         public const long C_積み上がりの最小数 = 10L;
@@ -46,12 +40,6 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// 積み上がりとみなす、同じ鎖の 2 番目に多い位置に対する倍率 (積み上がりが 1 か所に絞れること)
         /// </summary>
         public const double C_2番目に対する倍率 = 3D;
-
-        /// <summary>
-        /// 錨が環の上で一意に決まらないことを表す値
-        /// </summary>
-        private const long C_一意でない = -1L;
-
         #endregion
 
         #region 公開メソッド
@@ -66,39 +54,40 @@ namespace Tsugiki.Cores.UnitigBuilding
         public static List<形を決めた配列> Get_形を決めた配列群(IReadOnlyList<string> p_unitig群, TrustedKmerIndex p_kmerインデックス, IReadOnlyList<(string A_パス, int A_Phredオフセット)> p_ファイル群)
         {
             var l_k長 = p_kmerインデックス.A_k長;
-            List<形を決めた配列> l_結果 = [];
-            List<string> l_環の本体群 = [];
+            List<string> l_本体群 = [];
+            List<bool> l_Is環 = [];
             List<bool> l_継ぎ目に枝 = [];
             foreach (var l_unitig in p_unitig群)
             {
                 if (Is環に閉じる(l_unitig, l_k長) && Get_継ぎ目の様子(l_unitig, p_kmerインデックス) is { } l_Is枝あり)
                 {
                     var l_回転済み = UnitigBuilder.Get_正規回転(l_unitig, l_k長);
-                    l_環の本体群.Add(l_回転済み[..(l_回転済み.Length - (l_k長 - 1))]);
+                    l_本体群.Add(l_回転済み[..(l_回転済み.Length - (l_k長 - 1))]);
+                    l_Is環.Add(true);
                     l_継ぎ目に枝.Add(l_Is枝あり);
                 }
                 else
                 {
-                    l_結果.Add(new 形を決めた配列(l_unitig, 配列の形.断片));
+                    l_本体群.Add(l_unitig);
+                    l_Is環.Add(false);
+                    l_継ぎ目に枝.Add(false);
                 }
             }
 
-            if (l_環の本体群.Count > 0)
+            var l_錨の長さ = Math.Min(l_k長, ReadStartCounter.C_錨の長さの上限);
+            var l_始まり群 = ReadStartCounter.Get_リードの始まり(l_本体群, l_Is環, l_錨の長さ, p_ファイル群.Select(static x => x.A_パス));
+            var l_判定群 = ContaminationMarker.Get_判定群(p_unitig群, [.. l_本体群.Select(static x => x.Length)], l_始まり群, l_k長);
+            List<形を決めた配列> l_結果 = [];
+            for (var l_番号 = 0; l_番号 < l_本体群.Count; l_番号++)
             {
-                var l_錨の長さ = Math.Min(l_k長, C_錨の長さの上限);
-                var (l_順鎖の始まり, l_逆鎖の始まり) = Get_リードの始まり(l_環の本体群, l_錨の長さ, p_ファイル群.Select(static x => x.A_パス));
-                for (var l_番号 = 0; l_番号 < l_環の本体群.Count; l_番号++)
-                {
-                    var l_形 = Get_形を決めた環(l_環の本体群[l_番号], l_順鎖の始まり[l_番号], l_逆鎖の始まり[l_番号]);
-                    Logger.V_出力_そのまま(FormattableString.Invariant($"[Debug] 環 {l_環の本体群[l_番号].Length} bp の積み上がり: 順鎖 {Get_積み上がりの内訳(l_順鎖の始まり[l_番号])}、逆鎖 {Get_積み上がりの内訳(l_逆鎖の始まり[l_番号])}、継ぎ目の枝 {(l_継ぎ目に枝[l_番号] ? "あり" : "なし")}"));
-                    l_結果.Add(l_継ぎ目に枝[l_番号] && l_形.A_形 == 配列の形.環状 ? new 形を決めた配列(l_形.A_配列, 配列の形.保留, A_Is継ぎ目に枝: true) : l_形);
-                }
+                var l_形 = l_Is環[l_番号] ? Get_形を決めた環の全体(l_本体群[l_番号], l_始まり群[l_番号], l_継ぎ目に枝[l_番号]) : new 形を決めた配列(l_本体群[l_番号], 配列の形.断片);
+                l_結果.Add(l_形 with { A_混入 = l_判定群[l_番号] });
+            }
 
-                var l_環状の数 = l_結果.Count(static x => x.A_形 == 配列の形.環状);
-                if (l_環状の数 > 0)
-                {
-                    Logger.V_出力(メッセージID.環状と判定, l_環状の数);
-                }
+            var l_環状の数 = l_結果.Count(static x => x.A_形 == 配列の形.環状);
+            if (l_環状の数 > 0)
+            {
+                Logger.V_出力(メッセージID.環状と判定, l_環状の数);
             }
 
             l_結果.Sort(static (x, y) => string.CompareOrdinal(x.A_配列, y.A_配列));
@@ -107,7 +96,7 @@ namespace Tsugiki.Cores.UnitigBuilding
                 switch (l_結果[l_番号].A_形)
                 {
                     case 配列の形.末端反復:
-                        Logger.V_出力(メッセージID.末端反復と判定, l_番号 + 1, l_結果[l_番号].A_末端反復長);
+                        Logger.V_出力(l_結果[l_番号].A_Is深さで決めた ? メッセージID.末端反復を深さで判定 : メッセージID.末端反復と判定, l_番号 + 1, l_結果[l_番号].A_末端反復長);
                         break;
                     case 配列の形.線状:
                         Logger.V_出力(メッセージID.末端で切った, l_番号 + 1);
@@ -121,6 +110,28 @@ namespace Tsugiki.Cores.UnitigBuilding
             }
 
             return l_結果;
+        }
+
+        /// <summary>
+        /// 環の 1 周の形を、端の積み上がり、継ぎ目の枝、深さの段差から決める
+        /// </summary>
+        /// <param name="p_本体">環の 1 周 (重なりなし)</param>
+        /// <param name="p_始まり">環の上のリードの始まり (元のリード)</param>
+        /// <param name="p_Is継ぎ目に枝">継ぎ目に短い行き止まりの枝があるか</param>
+        /// <returns>形を決めた配列</returns>
+        public static 形を決めた配列 Get_形を決めた環の全体(string p_本体, リードの始まり p_始まり, bool p_Is継ぎ目に枝)
+        {
+            var l_形 = Get_形を決めた環(p_本体, p_始まり.A_順鎖, p_始まり.A_逆鎖);
+            var l_Is積み上がりなし = Get_積み上がりの位置(p_始まり.A_順鎖) is null && Get_積み上がりの位置(p_始まり.A_逆鎖) is null;
+            var l_段差 = l_Is積み上がりなし ? TerminalRepeatDepthDetector.Get_末端反復(p_始まり.Get_両鎖()) : null;
+            Logger.V_出力_そのまま(FormattableString.Invariant($"[Debug] 環 {p_本体.Length} bp の積み上がり: 順鎖 {Get_積み上がりの内訳(p_始まり.A_順鎖)}、逆鎖 {Get_積み上がりの内訳(p_始まり.A_逆鎖)}、継ぎ目の枝 {(p_Is継ぎ目に枝 ? "あり" : "なし")}、深さの段差 {l_段差?.A_内訳 ?? "-"}"));
+            if (l_段差?.A_始まり is { } l_a)
+            {
+                var l_回転済み = string.Concat(p_本体.AsSpan(l_a), p_本体.AsSpan(0, l_a));
+                return new 形を決めた配列(l_回転済み + l_回転済み[..l_段差.A_長さ], 配列の形.末端反復, l_段差.A_長さ, p_Is継ぎ目に枝, A_Is深さで決めた: true);
+            }
+
+            return p_Is継ぎ目に枝 && l_形.A_形 == 配列の形.環状 ? new 形を決めた配列(l_形.A_配列, 配列の形.保留, A_Is継ぎ目に枝: true) : l_形;
         }
 
         /// <summary>
@@ -267,93 +278,6 @@ namespace Tsugiki.Cores.UnitigBuilding
             var l_並べた = p_始まりの数.OrderDescending().ToArray();
             var l_2番目 = l_並べた.Length > 1 ? l_並べた[1] : 0L;
             return FormattableString.Invariant($"最大 {l_並べた[0]} (位置 {Array.IndexOf(p_始まりの数, l_並べた[0])})、平均 {p_始まりの数.Average():F2}、2 番目 {l_2番目}");
-        }
-
-        /// <summary>
-        /// 錨の長さの塩基を 2 ビットずつ詰めた値にする (A/C/G/T 以外を含めば null)
-        /// </summary>
-        /// <param name="p_配列">塩基列</param>
-        /// <param name="p_開始">開始位置</param>
-        /// <param name="p_長さ">錨の長さ</param>
-        /// <returns>詰めた値</returns>
-        private static ulong? Get_詰めた値(ReadOnlySpan<char> p_配列, int p_開始, int p_長さ)
-        {
-            var l_値 = 0UL;
-            for (var l_位置 = p_開始; l_位置 < p_開始 + p_長さ; l_位置++)
-            {
-                var l_ID = Util.Get_塩基ID(p_配列[l_位置]);
-                if (l_ID is < Consts.塩基ID.A or > Consts.塩基ID.T)
-                {
-                    return null;
-                }
-
-                l_値 = (l_値 << 2) | (uint)(l_ID - 1);
-            }
-
-            return l_値;
-        }
-
-        /// <summary>
-        /// 環の本体群の上に、リードの 5' 端を鎖ごとに数える
-        /// </summary>
-        /// <param name="p_本体群">環の 1 周 (重なりなし)</param>
-        /// <param name="p_錨の長さ">リードの先頭から見る長さ</param>
-        /// <param name="p_パス群">リードのファイル</param>
-        /// <returns>環ごと・位置ごとの、順鎖と逆鎖のリードの始まりの数</returns>
-        private static (long[][] A_順鎖, long[][] A_逆鎖) Get_リードの始まり(IReadOnlyList<string> p_本体群, int p_錨の長さ, IEnumerable<string> p_パス群)
-        {
-            var l_錨 = new Dictionary<ulong, long>();
-            for (var l_番号 = 0; l_番号 < p_本体群.Count; l_番号++)
-            {
-                var l_本体 = p_本体群[l_番号];
-                var l_二周 = l_本体 + l_本体[..Math.Min(l_本体.Length, p_錨の長さ - 1)];
-                var l_逆二周 = Util.V_逆相補(l_二周);
-                for (var l_位置 = 0; l_位置 < l_本体.Length; l_位置++)
-                {
-                    V_登録_錨(l_錨, Get_詰めた値(l_二周, l_位置, p_錨の長さ), ((long)l_番号 << 32) | ((long)l_位置 << 1));
-                    V_登録_錨(l_錨, Get_詰めた値(l_逆二周, l_二周.Length - p_錨の長さ - l_位置, p_錨の長さ), ((long)l_番号 << 32) | ((long)l_位置 << 1) | 1L);
-                }
-            }
-
-            var l_順鎖 = p_本体群.Select(static x => new long[x.Length]).ToArray();
-            var l_逆鎖 = p_本体群.Select(static x => new long[x.Length]).ToArray();
-            foreach (var l_配列 in FastqReader.Get_生リード列([.. p_パス群]))
-            {
-                if (l_配列.Length < p_錨の長さ || Get_詰めた値(l_配列, 0, p_錨の長さ) is not { } l_値 || !l_錨.TryGetValue(l_値, out var l_置き場所) || l_置き場所 == C_一意でない)
-                {
-                    continue;
-                }
-
-                var l_番号 = (int)(l_置き場所 >> 32);
-                var l_位置 = (int)((l_置き場所 & 0xFFFFFFFFL) >> 1);
-                if ((l_置き場所 & 1L) == 0L)
-                {
-                    l_順鎖[l_番号][l_位置]++;
-                }
-                else
-                {
-                    var l_周長 = p_本体群[l_番号].Length;
-                    l_逆鎖[l_番号][(l_位置 + p_錨の長さ - 1) % l_周長]++;
-                }
-            }
-
-            return (l_順鎖, l_逆鎖);
-        }
-
-        /// <summary>
-        /// 錨を登録する (同じ値が別の場所にも出たら一意でないと記す)
-        /// </summary>
-        /// <param name="p_錨">錨の表</param>
-        /// <param name="p_値">詰めた値、A/C/G/T 以外を含めば null</param>
-        /// <param name="p_置き場所">環の番号・位置・鎖を詰めた値</param>
-        private static void V_登録_錨(Dictionary<ulong, long> p_錨, ulong? p_値, long p_置き場所)
-        {
-            if (p_値 is not { } l_値)
-            {
-                return;
-            }
-
-            p_錨[l_値] = p_錨.TryGetValue(l_値, out var l_既存) && l_既存 != p_置き場所 ? C_一意でない : p_置き場所;
         }
 
         #endregion

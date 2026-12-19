@@ -211,7 +211,7 @@ namespace Tsugiki.Cores.Pipeline
         private static void V_書き出し_unitig(Parameters p_引数, string p_一時ディレクトリ, int? p_リード長)
         {
             Logger.V_出力(メッセージID.kmerインデックス構築開始);
-            using var l_kmerインデックス = Get_組み上げに使う索引(p_引数, p_一時ディレクトリ, out var l_ファイル群);
+            using var l_kmerインデックス = Get_組み上げに使う索引(p_引数, p_一時ディレクトリ, out _);
             Logger.V_出力_タイムスタンプ();
             Logger.V_出力(メッセージID.kmerカットオフ適用);
             using (new StageTimer($"cutoff k={p_引数.A_k長}"))
@@ -227,7 +227,8 @@ namespace Tsugiki.Cores.Pipeline
             List<形を決めた配列> l_配列群;
             using (new StageTimer("topology"))
             {
-                l_配列群 = CircularGenomeResolver.Get_形を決めた配列群(l_unitig群, l_kmerインデックス, l_ファイル群);
+                // 深さは間引く前のリードで測る (間引いたリードでは深さが目標へ揃い、末端反復の段差も混入の浅さも見えなくなる)
+                l_配列群 = CircularGenomeResolver.Get_形を決めた配列群(l_unitig群, l_kmerインデックス, KmerCounting.Get_ファイル群(p_引数));
             }
 
             var l_出力パス = Path.Combine(p_一時ディレクトリ, Consts.Unitigファイル名);
@@ -281,15 +282,30 @@ namespace Tsugiki.Cores.Pipeline
         /// <returns>見出し ('>' は含まない)</returns>
         public static string Get_見出し(int p_番号, 形を決めた配列 p_配列)
         {
-            var l_見出し = FormattableString.Invariant($"{p_番号} length={p_配列.A_配列.Length}");
-            return p_配列.A_形 switch
+            var l_見出し = new StringBuilder(FormattableString.Invariant($"{p_番号} length={p_配列.A_配列.Length}"));
+            _ = p_配列.A_形 switch
             {
-                配列の形.環状 => l_見出し + " circular=true",
-                配列の形.末端反復 => l_見出し + FormattableString.Invariant($" topology=linear terminal_repeat={p_配列.A_末端反復長}"),
-                配列の形.線状 => l_見出し + " topology=linear",
-                配列の形.保留 => l_見出し + " topology=unresolved",
+                配列の形.環状 => l_見出し.Append(" circular=true"),
+                配列の形.末端反復 => l_見出し.Append(FormattableString.Invariant($" topology=linear terminal_repeat={p_配列.A_末端反復長}")).Append(p_配列.A_Is深さで決めた ? " terminal_repeat_source=depth ends=approximate" : string.Empty),
+                配列の形.線状 => l_見出し.Append(" topology=linear"),
+                配列の形.保留 => l_見出し.Append(" topology=unresolved"),
                 _ => l_見出し,
             };
+            if (p_配列.A_混入 is { } l_混入)
+            {
+                if (l_混入.A_相対深さ is { } l_深さ)
+                {
+                    _ = l_見出し.Append(FormattableString.Invariant($" relative_depth={l_深さ:F2}"));
+                }
+
+                _ = l_見出し.Append(FormattableString.Invariant($" component={l_混入.A_成分番号}"));
+                if (l_混入.A_Is混入の疑い)
+                {
+                    _ = l_見出し.Append(" contamination=suspected");
+                }
+            }
+
+            return l_見出し.ToString();
         }
 
         /// <summary>

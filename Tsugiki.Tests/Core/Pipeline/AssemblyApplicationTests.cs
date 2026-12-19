@@ -171,6 +171,58 @@ namespace Tsugiki.Tests.Core.Pipeline
             Assert.True(l_unitig.Length > C_ゲノム長 - C_断片長);
         }
 
+        /// <summary>
+        /// 長い末端反復を持つ線状ゲノムを、端の積み上がりのないリードで読むと、深さの段差から末端反復つきの線状として書く (端は真の端より内側)
+        /// </summary>
+        [Fact]
+        public void V_長い末端反復は深さで線状として書く()
+        {
+            const int l_本体長 = 16_000;
+            const int l_反復長 = 3_000;
+            var l_乱数 = new Random(C_乱数の種);
+            var l_本体 = Get_乱数ゲノム(l_乱数, l_本体長);
+            var l_ゲノム = l_本体 + l_本体[..l_反復長];
+            var (l_見出し, l_配列) = this.Get_組み上げた1本(l_ゲノム, l_乱数, p_Is環状: false, p_端に揃える数: 0, p_組数: 10_000);
+
+            Assert.Contains("topology=linear", l_見出し, StringComparison.Ordinal);
+            Assert.Contains("terminal_repeat_source=depth ends=approximate", l_見出し, StringComparison.Ordinal);
+            var l_反復 = int.Parse(l_見出し.Split(' ').Single(static x => x.StartsWith("terminal_repeat=", StringComparison.Ordinal))["terminal_repeat=".Length..], System.Globalization.CultureInfo.InvariantCulture);
+            Assert.InRange(l_反復, l_反復長 - 1_000, l_反復長);
+            Assert.Equal(l_配列[..l_反復], l_配列[^l_反復..]);
+            Assert.True(l_ゲノム.Contains(l_配列, StringComparison.Ordinal) || l_ゲノム.Contains(Util.V_逆相補(l_配列), StringComparison.Ordinal));
+        }
+
+        /// <summary>
+        /// 本体と繋がらない浅い配列には混入の疑いの印を付け、本体には付けない
+        /// </summary>
+        [Fact]
+        public void V_浅く繋がらない配列に混入の印を付ける()
+        {
+            var l_乱数 = new Random(C_乱数の種);
+            var l_ゲノム = Get_乱数ゲノム(l_乱数, C_ゲノム長);
+            var l_混入 = Get_乱数ゲノム(l_乱数, 1_000);
+            var l_名前 = Guid.NewGuid().ToString("N");
+            var l_リード1 = Path.Combine(this._作業ディレクトリ, l_名前 + "_1.fq");
+            var l_リード2 = Path.Combine(this._作業ディレクトリ, l_名前 + "_2.fq");
+            var l_混入1 = Path.Combine(this._作業ディレクトリ, l_名前 + "_c1.fq");
+            var l_混入2 = Path.Combine(this._作業ディレクトリ, l_名前 + "_c2.fq");
+            V_書き出し_ペア(l_ゲノム, l_乱数, l_リード1, l_リード2, p_組数: 2 * C_組数, p_端に揃える数: 0);
+            V_書き出し_ペア(l_混入, l_乱数, l_混入1, l_混入2, p_組数: C_組数 / 10, p_端に揃える数: 0);
+            File.AppendAllText(l_リード1, File.ReadAllText(l_混入1).Replace("@p", "@c", StringComparison.Ordinal));
+            File.AppendAllText(l_リード2, File.ReadAllText(l_混入2).Replace("@p", "@c", StringComparison.Ordinal));
+            var l_出力先 = Path.Combine(this._作業ディレクトリ, l_名前);
+
+            var l_終了コード = AssemblyApplication.Get_終了コード([Consts.引数キー.リード1のパス, l_リード1, Consts.引数キー.リード2のパス, l_リード2, Consts.引数キー.一時ディレクトリ, l_出力先, Consts.引数キー.kmerカットオフ, C_kmerカットオフ, Consts.引数キー.ログ水準, Consts.ログ水準名.最小, Consts.引数キー.一時ディレクトリ削除]);
+
+            Assert.Equal(0, l_終了コード);
+            var l_行群 = File.ReadAllLines(Path.Combine(l_出力先, Consts.Unitigファイル名));
+            var l_組 = Enumerable.Range(0, l_行群.Length / 2).Select(x => (A_見出し: l_行群[2 * x], A_配列: l_行群[(2 * x) + 1])).ToList();
+            var l_本体 = Assert.Single(l_組, x => x.A_配列.Length > C_ゲノム長 / 2);
+            Assert.DoesNotContain("contamination", l_本体.A_見出し, StringComparison.Ordinal);
+            Assert.Contains("component=1", l_本体.A_見出し, StringComparison.Ordinal);
+            Assert.Contains(l_組, x => x.A_見出し.Contains("contamination=suspected", StringComparison.Ordinal) && (l_混入.Contains(x.A_配列, StringComparison.Ordinal) || l_混入.Contains(Util.V_逆相補(x.A_配列), StringComparison.Ordinal)));
+        }
+
         #endregion
 
         #region 内部メソッド
@@ -193,13 +245,14 @@ namespace Tsugiki.Tests.Core.Pipeline
         /// <param name="p_乱数">乱数</param>
         /// <param name="p_Is環状">環状のゲノムとしてリードを作るか</param>
         /// <param name="p_端に揃える数">左端・右端にそれぞれ揃える断片の数 (線状の分子の端)</param>
+        /// <param name="p_組数">ペアの数</param>
         /// <returns>見出しと塩基列</returns>
-        private (string A_見出し, string A_配列) Get_組み上げた1本(string p_ゲノム, Random p_乱数, bool p_Is環状, int p_端に揃える数)
+        private (string A_見出し, string A_配列) Get_組み上げた1本(string p_ゲノム, Random p_乱数, bool p_Is環状, int p_端に揃える数, int p_組数 = C_組数)
         {
             var l_名前 = Guid.NewGuid().ToString("N");
             var l_リード1 = Path.Combine(this._作業ディレクトリ, l_名前 + "_1.fq");
             var l_リード2 = Path.Combine(this._作業ディレクトリ, l_名前 + "_2.fq");
-            V_書き出し_ペア(p_ゲノム, p_乱数, l_リード1, l_リード2, p_Is環状: p_Is環状, p_端に揃える数: p_端に揃える数);
+            V_書き出し_ペア(p_ゲノム, p_乱数, l_リード1, l_リード2, p_組数, p_Is環状, p_端に揃える数);
             var l_出力先 = Path.Combine(this._作業ディレクトリ, l_名前);
             var l_終了コード = AssemblyApplication.Get_終了コード([Consts.引数キー.リード1のパス, l_リード1, Consts.引数キー.リード2のパス, l_リード2, Consts.引数キー.一時ディレクトリ, l_出力先, Consts.引数キー.kmerカットオフ, C_kmerカットオフ, Consts.引数キー.ログ水準, Consts.ログ水準名.最小, Consts.引数キー.一時ディレクトリ削除]);
             Assert.Equal(0, l_終了コード);

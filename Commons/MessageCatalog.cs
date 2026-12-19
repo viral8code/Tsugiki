@@ -87,6 +87,11 @@ namespace Tsugiki.Commons
             [メッセージID.八の字を分けた] = "[Info] A {0} bp unitig joins two loops ({1} bp and {2} bp) like a figure eight; wrote each loop with the joining unitig attached (two separate circles, one circle holding the joining sequence twice, and a tandem repeat all fit, so neither is called circular)",
             [メッセージID.先端を刈った] = "[Info] Clipped {0} short dead-end branch(es) left by read errors in {1} round(s); kept {2} that differ from the main path in sequence",
             [メッセージID.継ぎ目に枝があり保留] = "[Info] Contig {0} closes into a circle, but a short dead-end branch hangs at the seam and read starts do not pile up at fixed ends (the library may not keep molecule ends); written as one turn without calling it circular",
+            [メッセージID.末端反復を深さで判定] = "[Info] Contig {0} closes into a circle with no pile-up of read starts, but a {1} bp stretch has about twice the depth; written as a linear genome with a {1} bp direct terminal repeat (ends come from depth and may sit slightly inside the true ends)",
+            [メッセージID.混入の疑い] = "[Info] {0} sequence(s) are not joined to the main genome and are much shallower than it; marked contamination=suspected (host or vector, not removed)",
+            [メッセージID.本体が最長でない] = "[Warn] The component with the most reads ({0} bp in total) is not the longest one; check whether the main genome was chosen correctly",
+            [メッセージID.深い別成分] = "[Warn] Component {0} ({1} bp) is not joined to the main genome and is {2:F1}x as deep; it may be a vector, plasmid, satellite or defective genome",
+            [メッセージID.混入の判定を見送った] = "[Info] The main genome component holds only {0} bp of the {1} bp in sequences of 200 bp or more (it may be fragmented, or the host may dominate), so no sequence was marked as contamination",
             [メッセージID.ヘルプ_ログ水準] = "Console log verbosity level (default: {0}); full log is always saved to {1} in temp directory",
         };
 
@@ -168,6 +173,11 @@ namespace Tsugiki.Commons
             [メッセージID.八の字を分けた] = "[Info] {0} bp の unitig が 2 つの輪 ({1} bp と {2} bp) を 8 の字に繋いでいたため、輪ごとに繋ぎの配列を付けて書き出した (別々の 2 つの環、繋ぎを 2 か所に持つ 1 つの環、繰り返しのどれとも合うため、環状とは書かない)",
             [メッセージID.先端を刈った] = "[Info] 読み誤りが作る短い行き止まりの枝を {0} 本刈った ({1} 回)。配列が本道と違うため残した枝: {2} 本",
             [メッセージID.継ぎ目に枝があり保留] = "[Info] contig {0} は環に閉じるが、継ぎ目に短い行き止まりの枝があり、決まった端へのリードの始まりの積み上がりもない (分子の端が残らない作り方のライブラリかもしれない) ため、環状とは書かずに 1 周ぶんを書き出した",
+            [メッセージID.末端反復を深さで判定] = "[Info] contig {0} は環に閉じ、リードの始まりの積み上がりもないが、{1} bp の区間の深さが約 2 倍のため、{1} bp の末端反復を持つ線状ゲノムとして書き出した (端は深さから決めたので、真の端より少し内側にずれうる)",
+            [メッセージID.混入の疑い] = "[Info] 本体と繋がらず、本体よりずっと浅い配列 {0} 本に contamination=suspected の印を付けた (宿主やベクター由来の疑い、捨ててはいない)",
+            [メッセージID.本体が最長でない] = "[Warn] リードの最も多い成分 (総長 {0} bp) が最も長い成分ではない。本体の選び方が正しいか確かめてください",
+            [メッセージID.深い別成分] = "[Warn] 成分 {0} ({1} bp) は本体と繋がらず、深さが本体の {2:F1} 倍ある。ベクター、プラスミド、サテライト、欠損ゲノムの可能性がある",
+            [メッセージID.混入の判定を見送った] = "[Info] 本体の成分が、200 bp 以上の配列の総長 {1} bp のうち {0} bp しかない (本体が断片に切れているか、宿主が多い) ため、混入の印は付けなかった",
             [メッセージID.ヘルプ_ログ水準] = "コンソールへのログ出力詳細度 (デフォルト: {0})。一時ディレクトリの {1} には常時全ログを保存",
         };
 
@@ -249,6 +259,11 @@ namespace Tsugiki.Commons
             [メッセージID.八の字を分けた] = "[Info] {0} bp 的 unitig 像数字 8 一样连接两个环 ({1} bp 和 {2} bp)；已为每个环附上连接序列分别输出 (两个独立的环、连接序列出现两次的单个环、串联重复均可解释，故不标为环状)",
             [メッセージID.先端を刈った] = "[Info] 已剪除读取错误产生的短末端分支 {0} 条 (共 {1} 轮)；因序列与主路径不同而保留 {2} 条",
             [メッセージID.継ぎ目に枝があり保留] = "[Info] contig {0} 虽闭合成环，但接缝处挂有短的末端分支，且 read 起点未在固定末端堆积 (文库可能未保留分子末端)；不标为环状，仅输出一周",
+            [メッセージID.末端反復を深さで判定] = "[Info] contig {0} 闭合成环，read 起点也未堆积，但一段 {1} bp 区间的深度约为两倍；已按带 {1} bp 末端正向重复的线状基因组输出 (末端由深度确定，可能略偏向真实末端内侧)",
+            [メッセージID.混入の疑い] = "[Info] {0} 条序列未与主基因组相连且深度远低于主基因组；已标记 contamination=suspected (疑为宿主或载体来源，未删除)",
+            [メッセージID.本体が最長でない] = "[Warn] read 最多的组分 (总长 {0} bp) 不是最长的组分；请确认主基因组的选择是否正确",
+            [メッセージID.深い別成分] = "[Warn] 组分 {0} ({1} bp) 未与主基因组相连，深度为主基因组的 {2:F1} 倍；可能是载体、质粒、卫星或缺陷基因组",
+            [メッセージID.混入の判定を見送った] = "[Info] 主基因组组分在 200 bp 以上序列的总长 {1} bp 中仅占 {0} bp (主基因组可能已碎片化，或宿主占多数)，因此未标记任何污染序列",
             [メッセージID.ヘルプ_ログ水準] = "控制台日志详细程度 (默认：{0})；临时目录中的 {1} 始终保留完整日志",
         };
 
