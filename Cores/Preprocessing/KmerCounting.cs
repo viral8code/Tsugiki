@@ -128,11 +128,17 @@ namespace Tsugiki.Cores.Preprocessing
         /// <param name="p_k長">数える k-mer の長さ</param>
         /// <param name="p_ファイル群">リードのファイルのパスと Phred オフセット</param>
         /// <param name="p_設定">カットオフを読み書きする設定</param>
+        /// <param name="p_Isカットオフを決めずに返す">数えた索引を見て真を返すなら、カットオフを決めずにそのまま返す (間引いて数え直すとき、使わないカットオフを決めて記録しないため)</param>
         /// <returns>カットオフを決めた (まだ掛けていない) 索引</returns>
-        public static TrustedKmerIndex Get_カットオフを決めた索引(string p_一時ディレクトリ, int p_k長, IReadOnlyList<(string A_パス, int A_Phredオフセット)> p_ファイル群, Parameters p_設定)
+        public static TrustedKmerIndex Get_カットオフを決めた索引(string p_一時ディレクトリ, int p_k長, IReadOnlyList<(string A_パス, int A_Phredオフセット)> p_ファイル群, Parameters p_設定, Func<TrustedKmerIndex, bool>? p_Isカットオフを決めずに返す = null)
         {
             var l_Is門 = !p_設定.A_Iskmerカットオフ明示指定 || p_設定.A_kmerカットオフ >= C_門を使うカットオフの下限;
             var l_索引 = Get_数えた索引(p_一時ディレクトリ, p_k長, p_ファイル群, l_Is門);
+            if (p_Isカットオフを決めずに返す?.Invoke(l_索引) == true)
+            {
+                return l_索引;
+            }
+
             KmerCutoffSelector.V_解決_kmerカットオフ(p_設定, l_索引);
             if (!l_Is門 || p_設定.A_kmerカットオフ >= C_門を使うカットオフの下限)
             {
@@ -152,8 +158,9 @@ namespace Tsugiki.Cores.Preprocessing
         /// <param name="p_k長">数える k-mer の長さ</param>
         /// <param name="p_引数">リードのファイルを持ち、カットオフを読み書きする設定</param>
         /// <param name="p_Is進行状況出力">リードのファイルごとの読込開始の行を出すか</param>
+        /// <param name="p_Isカットオフを決めずに返す">数えた索引を見て真を返すなら、カットオフを決めずにそのまま返す</param>
         /// <returns>カットオフを決めた (まだ掛けていない) 索引</returns>
-        public static TrustedKmerIndex Get_カットオフを決めた索引_リードペア(string p_一時ディレクトリ, int p_k長, Parameters p_引数, bool p_Is進行状況出力 = false)
+        public static TrustedKmerIndex Get_カットオフを決めた索引_リードペア(string p_一時ディレクトリ, int p_k長, Parameters p_引数, bool p_Is進行状況出力 = false, Func<TrustedKmerIndex, bool>? p_Isカットオフを決めずに返す = null)
         {
             if (p_Is進行状況出力)
             {
@@ -168,7 +175,7 @@ namespace Tsugiki.Cores.Preprocessing
                 }
             }
 
-            return Get_カットオフを決めた索引(p_一時ディレクトリ, p_k長, Get_ファイル群(p_引数), p_引数);
+            return Get_カットオフを決めた索引(p_一時ディレクトリ, p_k長, Get_ファイル群(p_引数), p_引数, p_Isカットオフを決めずに返す);
         }
 
         /// <summary>

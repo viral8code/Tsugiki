@@ -152,6 +152,43 @@ namespace Tsugiki.Tests.Core.UnitigBuilding
         }
 
         /// <summary>
+        /// 分岐点から先が数塩基の枝は、本道の半分より深くても、本道より十分浅ければ刈る (片方の鎖だけに出る決まった読み誤り)
+        /// </summary>
+        [Fact]
+        public void 数塩基の枝は本道の半分より深くても刈る()
+        {
+            var l_ゲノム = Get_乱数配列(C_ゲノム長, 27);
+            var l_深さ = (int)(C_本道の深さ * 0.7D);
+            using var l_索引 = this.Get_索引((l_ゲノム, C_本道の深さ), (Get_外へ出る枝(l_ゲノム, C_分岐の位置, TipClipper.C_配列を問わない延び, 0), l_深さ));
+            Assert.True(l_深さ > TipClipper.C_深さの比 * C_本道の深さ);
+            Assert.Equal([UnitigBuilder.Get_正規向き(l_ゲノム)], TipClipper.Get_先端を刈ったunitig群(l_索引));
+        }
+
+        /// <summary>
+        /// 分岐点から先が数塩基の枝でも、本道に近い深さなら残す
+        /// </summary>
+        [Fact]
+        public void 数塩基の枝でも本道に近い深さなら残す()
+        {
+            var l_ゲノム = Get_乱数配列(C_ゲノム長, 28);
+            var l_深さ = (int)(C_本道の深さ * 0.9D);
+            using var l_索引 = this.Get_索引((l_ゲノム, C_本道の深さ), (Get_外へ出る枝(l_ゲノム, C_分岐の位置, TipClipper.C_配列を問わない延び, 0), l_深さ));
+            Assert.True(l_深さ > TipClipper.C_短い延びの深さの比 * C_本道の深さ);
+            Assert.Empty(TipClipper.Get_刈る枝(UnitigBuilder.Get_unitig群(l_索引), l_索引).A_刈る枝);
+        }
+
+        /// <summary>
+        /// 分岐点から先が数塩基より長い枝は、本道の半分より深ければ残す
+        /// </summary>
+        [Fact]
+        public void 長めの枝は本道の半分より深ければ残す()
+        {
+            var l_ゲノム = Get_乱数配列(C_ゲノム長, 29);
+            using var l_索引 = this.Get_索引((l_ゲノム, C_本道の深さ), (Get_外へ出る枝(l_ゲノム, C_分岐の位置, TipClipper.C_配列を問わない延び + 5, 0), (int)(C_本道の深さ * 0.7D)));
+            Assert.Empty(TipClipper.Get_刈る枝(UnitigBuilder.Get_unitig群(l_索引), l_索引).A_刈る枝);
+        }
+
+        /// <summary>
         /// 本道と同じくらい深い枝は、読み誤りとはみなさず残す
         /// </summary>
         [Fact]

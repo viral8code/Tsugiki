@@ -223,7 +223,7 @@ namespace Tsugiki.Cores.Pipeline
             l_kmerインデックス.V_解放_控え();
             Logger.V_出力_タイムスタンプ();
             Logger.V_出力(メッセージID.Unitig構築開始);
-            var l_unitig群 = TipClipper.Get_先端を刈ったunitig群(l_kmerインデックス);
+            var l_unitig群 = FigureEightSplitter.Get_8の字を分けたunitig群(TipClipper.Get_先端を刈ったunitig群(l_kmerインデックス), p_引数.A_k長);
             List<形を決めた配列> l_配列群;
             using (new StageTimer("topology"))
             {
@@ -251,7 +251,8 @@ namespace Tsugiki.Cores.Pipeline
         /// <returns>カットオフを決めた (まだ掛けていない) 索引</returns>
         private static TrustedKmerIndex Get_組み上げに使う索引(Parameters p_引数, string p_一時ディレクトリ, out List<(string A_パス, int A_Phredオフセット)> p_ファイル群)
         {
-            var l_索引 = KmerCounting.Get_カットオフを決めた索引_リードペア(Path.Combine(p_一時ディレクトリ, C_kmer作業ディレクトリ名), p_引数.A_k長, p_引数, p_Is進行状況出力: true);
+            // 間引くなら 1 回目の数えからはカットオフを決めない (間引いた後に数え直して決めるため、使わない値を記録しない)
+            var l_索引 = KmerCounting.Get_カットオフを決めた索引_リードペア(Path.Combine(p_一時ディレクトリ, C_kmer作業ディレクトリ名), p_引数.A_k長, p_引数, p_Is進行状況出力: true, p_Isカットオフを決めずに返す: x => ReadNormalizer.Is間引く(ReadNormalizer.Get_深さの見積り(x.Get_出現回数ヒストグラム()), p_引数.A_間引き深さ));
             p_ファイル群 = KmerCounting.Get_ファイル群(p_引数);
             var l_深さ = ReadNormalizer.Get_深さの見積り(l_索引.Get_出現回数ヒストグラム());
             if (!ReadNormalizer.Is間引く(l_深さ, p_引数.A_間引き深さ))

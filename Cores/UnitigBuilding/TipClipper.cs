@@ -27,6 +27,15 @@ namespace Tsugiki.Cores.UnitigBuilding
         public const double C_深さの比 = 0.5D;
 
         /// <summary>
+        /// 分岐点から先が C_配列を問わない延び 以下の枝を刈る深さの上限 (分岐点の向こうで最も深い道に対する比)
+        /// </summary>
+        /// <remarks>
+        /// GGC の後などで決まって起きる読み誤りは片方の鎖のリードにだけ出て、誤りの枝が本道の深さの半分を超え、
+        /// 本道の分岐点の近くはその分だけ浅くなる。数塩基で行き止まる枝は別の配列としての意味を持たないので、本道より浅ければ刈る。
+        /// </remarks>
+        public const double C_短い延びの深さの比 = 0.8D;
+
+        /// <summary>
         /// 刈る枝が、分岐点の向こうの道と違ってよい塩基の数
         /// </summary>
         public const int C_許す食い違い数 = 2;
@@ -108,12 +117,13 @@ namespace Tsugiki.Cores.UnitigBuilding
                     }
 
                     var l_道 = Get_最も深い道(l_始まり, l_枝, p_索引);
-                    if (l_道 is null || Get_深さ(p_索引, l_枝, l_枝.Length) > C_深さの比 * Get_深さ(p_索引, l_道, (2 * l_k長) - 1))
+                    var l_延び = l_枝.Length - (l_k長 - 1);
+                    var l_比 = l_延び <= C_配列を問わない延び ? C_短い延びの深さの比 : C_深さの比;
+                    if (l_道 is null || Get_深さ(p_索引, l_枝, l_枝.Length) > l_比 * Get_深さ(p_索引, l_道, (2 * l_k長) - 1))
                     {
                         break;
                     }
 
-                    var l_延び = l_枝.Length - (l_k長 - 1);
                     var l_延ばした道 = Get_延ばした道(l_始まり, l_道, l_枝.Length, l_k長);
                     if (l_延び <= C_配列を問わない延び || (l_延ばした道.Length >= l_枝.Length && Get_食い違い数(l_枝, l_延ばした道, l_k長) <= C_許す食い違い数))
                     {

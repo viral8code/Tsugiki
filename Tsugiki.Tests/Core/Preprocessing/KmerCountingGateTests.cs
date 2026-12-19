@@ -234,6 +234,28 @@ namespace Tsugiki.Tests.Core.Preprocessing
         }
 
         /// <summary>
+        /// 数えた索引を見て間引くと決めたときは、カットオフを決めずに返し、設定のカットオフを書き換えない
+        /// </summary>
+        [Fact]
+        public void V_決めずに返すときは設定のカットオフを変えない()
+        {
+            var l_設定 = new Parameters { A_k長 = C_k長, A_スレッド数 = 4 };
+            ConfigurationManager.A_実行時引数 = l_設定;
+            var l_前 = l_設定.A_kmerカットオフ;
+            var (l_ファイル群, _, _) = this.Get_入力(C_k長);
+            var l_見た数 = 0;
+            using var l_索引 = KmerCounting.Get_カットオフを決めた索引(this._作業ディレクトリ, C_k長, l_ファイル群, l_設定, x =>
+            {
+                l_見た数++;
+                return x.Get_出現回数ヒストグラム().Count > 0;
+            });
+            Assert.Equal(1, l_見た数);
+            Assert.Equal(l_前, l_設定.A_kmerカットオフ);
+            Assert.False(l_設定.A_Iskmerカットオフ明示指定);
+            Assert.True(l_索引.A_門で落とした数 > 0L);
+        }
+
+        /// <summary>
         /// 2 以上のカットオフを明示すると門を使い、カットオフはそのまま
         /// </summary>
         [Fact]

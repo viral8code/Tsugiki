@@ -105,7 +105,8 @@ namespace Tsugiki.Utilities
                 }
 
                 var l_信頼下限 = l_混合モデル.A_信頼下限 == ulong.MaxValue ? C_項目_unknown__non_monotonic_posterior : l_混合モデル.A_信頼下限.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                Logger.V_出力(メッセージID.kmerカットオフ_混合モデル, l_混合モデル.A_カットオフ, l_混合モデル.A_単一コピー平均, l_信頼下限, l_混合モデル.A_過分散, l_混合モデル.A_反復回数);
+                // 画面には {0} だけが出るので、組み上げに使う値 (谷への引き上げと、誤りが少ないときの引き下げの後) を {0} に置き、混合モデルの切れ目は {5} に添える
+                Logger.V_出力(メッセージID.kmerカットオフ_混合モデル, l_カットオフ, l_混合モデル.A_単一コピー平均, l_信頼下限, l_混合モデル.A_過分散, l_混合モデル.A_反復回数, l_混合モデル.A_カットオフ);
                 if (l_カットオフ != l_谷で補正)
                 {
                     Logger.V_出力(メッセージID.kmerカットオフ_誤りが少ない, l_ヒストグラム.GetValueOrDefault(1UL, 0L), C_誤りの群れとみなす割合, l_カットオフ);
