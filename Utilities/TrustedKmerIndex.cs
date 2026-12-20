@@ -28,6 +28,16 @@ namespace Tsugiki.Utilities
         public const int C_パック値のk上限 = 128;
 
         /// <summary>
+        /// カットオフ未満で控える k-mer の数の上限 (カットオフを通る k-mer の数に対する倍率)
+        /// </summary>
+        public const double C_控えの上限の倍率 = 1D;
+
+        /// <summary>
+        /// カットオフ未満で控える k-mer の数の上限の、最小の値 (小さいゲノムで絞りすぎない)
+        /// </summary>
+        public const long C_控えの最小上限 = 1_000_000L;
+
+        /// <summary>
         /// ヒストグラムを配列で数える出現回数の上限
         /// </summary>
         private const int C_配列で数える出現回数の上限 = 1 << 16;
@@ -777,6 +787,7 @@ namespace Tsugiki.Utilities
             var l_ファイル群 = this.Get_統合結果群();
             var l_パック長 = (this._k長 + 3) / 4;
             var l_余りビット = (8 * l_パック長) - (2 * this._k長);
+            p_控え下限 = Get_控え下限(p_カットオフ, p_控え下限);
             var l_Is控え使用 = p_控え下限 > 0UL && p_控え下限 < p_カットオフ;
             var l_k長 = this._k長;
             var l_Isパック値 = l_k長 <= C_パック値のk上限;
@@ -861,6 +872,10 @@ namespace Tsugiki.Utilities
             l_シャード別ヒストグラム[0].A_配列[1] += this.A_門で落とした数;
             Logger.V_出力(メッセージID.kmer種類数, (ulong)(l_シャード別種類数.Sum() + this.A_門で落とした数));
             Logger.V_出力(メッセージID.採用kmer数, (ulong)l_採用数);
+            if (l_Is控え使用)
+            {
+                Logger.V_出力(メッセージID.控えkmer数, (ulong)l_控え数, p_控え下限);
+            }
             this.A_出現回数ヒストグラム = Get_合算ヒストグラム(l_シャード別ヒストグラム);
             this.V_作り直し_ふるい();
             foreach (var l_ファイル in l_ファイル群)
@@ -869,6 +884,38 @@ namespace Tsugiki.Utilities
             }
 
             this._統合結果群 = null;
+        }
+
+        /// <summary>
+        /// 控える k-mer の数が、カットオフを通る k-mer の数の C_控えの上限の倍率 倍を超えないよう、控える出現回数の下限を上げる
+        /// </summary>
+        /// <remarks>
+        /// 宿主など深さの浅い成分の多いデータでは、カットオフ未満の k-mer が信頼できる集合より何倍も多く、そのまま控えるとメモリが大きく増える (phi6 の宿主入りで 2.4 GB が 4.1 GB)。
+        /// 浅い側から削るので、拾い直せる違いの割合の下限が上がるだけで、組み上げは変わらない。
+        /// </remarks>
+        /// <param name="p_カットオフ">カットオフ</param>
+        /// <param name="p_控え下限">求められた控える出現回数の下限 (0 なら控えない)</param>
+        /// <returns>使う下限 (カットオフ以上なら控えない)</returns>
+        private ulong Get_控え下限(ulong p_カットオフ, ulong p_控え下限)
+        {
+            if (p_控え下限 == 0UL || p_控え下限 >= p_カットオフ || this._統合時のヒストグラム is not { } l_ヒストグラム)
+            {
+                return p_控え下限;
+            }
+
+            var l_上限 = Math.Max(C_控えの最小上限, (long)(C_控えの上限の倍率 * l_ヒストグラム.Where(x => x.Key >= p_カットオフ).Sum(static x => x.Value)));
+            var l_下限 = p_控え下限;
+            while (l_下限 < p_カットオフ && l_ヒストグラム.Where(x => x.Key >= l_下限 && x.Key < p_カットオフ).Sum(static x => x.Value) > l_上限)
+            {
+                l_下限++;
+            }
+
+            if (l_下限 != p_控え下限)
+            {
+                Logger.V_出力(メッセージID.控えを絞った, l_下限, p_カットオフ);
+            }
+
+            return l_下限;
         }
 
         /// <summary>
