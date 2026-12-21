@@ -61,6 +61,11 @@ namespace Tsugiki.Cores.Pipeline
         /// </summary>
         private const string C_間引いた後のkmer作業ディレクトリ名 = "kmer_thinned";
 
+        /// <summary>
+        /// 短いリードの少数派を小さい k で拾い直すときの k-mer カウンタの置き場の名前
+        /// </summary>
+        private const string C_短いリードの拾い直しのkmer作業ディレクトリ名 = "kmer_short_rescue";
+
         #endregion
 
         #region 公開メソッド
@@ -228,8 +233,34 @@ namespace Tsugiki.Cores.Pipeline
         /// <param name="p_リード長">観測したリード長、分からなければ null</param>
         private static void V_書き出し_unitig(Parameters p_引数, string p_一時ディレクトリ, int? p_リード長)
         {
+            // 組み上げの索引は形を決めたら手放してから、短いリードの拾い直しの索引を作る (2 つを同時に持たない)
+            var (l_配列群, l_変異, l_組み上げのファイル群) = Get_形を決めた配列群と変異(p_引数, p_一時ディレクトリ, p_リード長);
+            l_変異 = [.. l_変異, .. Get_短いリードで拾い直した変異(p_引数, p_一時ディレクトリ, l_配列群, l_変異, l_組み上げのファイル群)];
+            l_配列群 = Get_少数側を足した配列群(l_配列群, l_変異, p_引数.A_k長);
+
+            var l_出力パス = Path.Combine(p_一時ディレクトリ, Consts.Unitigファイル名);
+            using (var l_書き込み = new FastaWriter(l_出力パス))
+            {
+                for (var l_番号 = 0; l_番号 < l_配列群.Count; l_番号++)
+                {
+                    l_書き込み.V_書き込み(Get_見出し(l_番号 + 1, l_配列群[l_番号]), l_配列群[l_番号].A_配列);
+                }
+            }
+
+            Logger.V_出力(メッセージID.Unitigを書き出した, l_配列群.Count, l_出力パス);
+        }
+
+        /// <summary>
+        /// k-mer を数えてカットオフを決め、unitig を組み上げ、環の形を決める (少数側はまだ足さない)
+        /// </summary>
+        /// <param name="p_引数">実行時引数</param>
+        /// <param name="p_一時ディレクトリ">一時ディレクトリ (出力先)</param>
+        /// <param name="p_リード長">観測したリード長、分からなければ null</param>
+        /// <returns>形を決めた配列群、少数側の違い (泡と拾い直し)、組み上げに使ったリードのファイル (間引いたならそのファイル)</returns>
+        private static (List<形を決めた配列> A_配列群, List<変異の泡> A_変異, List<(string A_パス, int A_Phredオフセット)> A_組み上げのファイル群) Get_形を決めた配列群と変異(Parameters p_引数, string p_一時ディレクトリ, int? p_リード長)
+        {
             Logger.V_出力(メッセージID.kmerインデックス構築開始);
-            using var l_kmerインデックス = Get_組み上げに使う索引(p_引数, p_一時ディレクトリ, out _);
+            using var l_kmerインデックス = Get_組み上げに使う索引(p_引数, p_一時ディレクトリ, out var l_組み上げのファイル群);
             Logger.V_出力_タイムスタンプ();
             Logger.V_出力(メッセージID.kmerカットオフ適用);
             using (new StageTimer($"cutoff k={p_引数.A_k長}"))
@@ -257,18 +288,58 @@ namespace Tsugiki.Cores.Pipeline
             }
 
             l_配列群 = [.. l_配列群.Select(x => x with { A_潰した泡数 = Get_潰した泡の数(x, l_潰した泡, p_引数.A_k長), A_折り返し数 = Get_含む数(x, l_折り返し, p_引数.A_k長) })];
-            l_配列群 = Get_少数側を足した配列群(l_配列群, l_変異, p_引数.A_k長);
+            return (l_配列群, l_変異, l_組み上げのファイル群);
+        }
 
-            var l_出力パス = Path.Combine(p_一時ディレクトリ, Consts.Unitigファイル名);
-            using (var l_書き込み = new FastaWriter(l_出力パス))
+        /// <summary>
+        /// リードが k に近い長さしかないライブラリで、組み上げより小さい k の索引を作り、組み上げで拾えなかった少数側の違いを拾い直す
+        /// </summary>
+        /// <remarks>
+        /// 挿入の短いライブラリを切ると、リード 1 本から k-mer が数個しか取れず、間引いた後の控えに少数側の k-mer がほとんど残らない。
+        /// 小さい k なら同じリードから k-mer が何倍も取れるので、間引いたリードで数え直して控えを作り、組み上げた配列 (多数側) から分かれる少数側を探す。
+        /// 判定はいつもどおり元のリードを小さい k で数えて決める (間引きは少数側のリードを残しやすいので、見つける段の数えは割合に使わない)。
+        /// 元のリードは対の両方を数えるので、重なる対では 1 つの断片が 2 回数えられる (割合は本道も同じに膨らむので崩れない)。
+        /// PCR の誤りや断片単位の作り物は両方の鎖に出るので、鎖の偏りでは除けない。
+        /// 組み上げの配列にも索引にも戻さないので、繋がりは変わらない。多数側を通す書き方のときだけ使う。
+        /// </remarks>
+        /// <param name="p_引数">実行時引数</param>
+        /// <param name="p_一時ディレクトリ">一時ディレクトリ</param>
+        /// <param name="p_配列群">形を決めた配列群 (少数側を足す前)</param>
+        /// <param name="p_変異">組み上げで残した少数側の違い (同じ違いは拾い直さない)</param>
+        /// <param name="p_ファイル群">組み上げに使ったリードのファイル (間引いたならそのファイル)</param>
+        /// <returns>拾い直した少数側の違い (起動の条件に当たらなければ空)</returns>
+        private static List<変異の泡> Get_短いリードで拾い直した変異(Parameters p_引数, string p_一時ディレクトリ, List<形を決めた配列> p_配列群, List<変異の泡> p_変異, List<(string A_パス, int A_Phredオフセット)> p_ファイル群)
+        {
+            if (p_引数.A_変異の書き方 != 変異の書き方.通す || KmerLengthSelector.Get_短いリードの拾い直しのk長(p_引数.A_k長, p_引数.A_ライブラリのリード長) is not { } l_k長)
             {
-                for (var l_番号 = 0; l_番号 < l_配列群.Count; l_番号++)
-                {
-                    l_書き込み.V_書き込み(Get_見出し(l_番号 + 1, l_配列群[l_番号]), l_配列群[l_番号].A_配列);
-                }
+                return [];
             }
 
-            Logger.V_出力(メッセージID.Unitigを書き出した, l_配列群.Count, l_出力パス);
+            Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] リードが k に近い長さ (切った後の中央値 {p_引数.A_ライブラリのリード長.Max()} bp、k={p_引数.A_k長}) なので、少数派の違いを k={l_k長} でも拾い直す"));
+            using var l_計測 = new StageTimer($"short-read rescue k={l_k長}");
+            // 数え直しでカットオフが書き換わるので、組み上げのカットオフに戻す
+            var l_組み上げのカットオフ = p_引数.A_kmerカットオフ;
+            using var l_索引 = KmerCounting.Get_カットオフを決めた索引(Path.Combine(p_一時ディレクトリ, C_短いリードの拾い直しのkmer作業ディレクトリ名), l_k長, p_ファイル群, p_引数);
+            var l_カットオフ = p_引数.A_kmerカットオフ;
+            p_引数.Set_推定kmerカットオフ(l_組み上げのカットオフ);
+            l_索引.V_適用_カットオフ(l_カットオフ, MinorPathRescuer.C_控えの下限);
+
+            // 少数側の k-mer が本体の別の所 (分節の間や反復) に出るなら、写しを違いとみないよう捨てる
+            var l_unitig群 = p_配列群.Select(static x => x.A_配列).ToList();
+            HashSet<int> l_本体の鍵 = [];
+            foreach (var l_配列 in l_unitig群)
+            {
+                l_本体の鍵.UnionWith(MinorPathRescuer.Get_kmer群(l_配列, l_k長).Select(MinorPathRescuer.Get_kmerの鍵));
+            }
+
+            HashSet<string> l_除く = new(StringComparer.Ordinal);
+            foreach (var l_泡 in p_変異.Where(x => x.A_少数側の道.Length >= l_k長))
+            {
+                l_除く.UnionWith(MinorPathRescuer.Get_kmer群(l_泡.A_少数側の道, l_k長));
+            }
+
+            var l_深さ計 = new OriginalDepthMeter(l_索引, KmerCounting.Get_ファイル群(p_引数).Select(x => x.A_パス));
+            return MinorPathRescuer.Get_拾い直した変異(l_unitig群, l_索引, l_深さ計, l_除く, l_本体の鍵, p_Is信頼の枝も見る: true);
         }
 
         /// <summary>

@@ -230,6 +230,44 @@ namespace Tsugiki.Tests.Core.UnitigBuilding
         }
 
         /// <summary>
+        /// k 以内に 2 つの置換を持つ株は、両方の違いを持つ 1 本の少数側として拾い直す (違いを 1 つだけ持つ、無い組み合わせの道は書かない)
+        /// </summary>
+        /// <param name="p_間隔">2 つの置換の間隔</param>
+        [Theory]
+        [InlineData(3)]
+        [InlineData(11)]
+        [InlineData(18)]
+        public void k以内の2つの置換を1本で拾い直す(int p_間隔)
+        {
+            var l_ゲノム = Get_乱数配列(C_ゲノム長, 60 + p_間隔);
+            var l_変異 = Get_置換(Get_置換(l_ゲノム, C_違いの位置), C_違いの位置 + p_間隔);
+            var (l_索引, l_パス) = this.Get_索引とリード(l_ゲノム, l_変異, p_Is両鎖: true);
+            using (l_索引)
+            {
+                var l_変異群 = MinorPathRescuer.Get_拾い直した変異(UnitigBuilder.Get_unitig群(l_索引), l_索引, new OriginalDepthMeter(l_索引, [l_パス]), new HashSet<string>());
+                var l_少数 = Assert.Single(l_変異群);
+                Assert.True(l_少数.A_Is拾い直した);
+                Assert.Equal(泡の種類.その他, l_少数.A_種類);
+                Assert.Equal((2 * C_k長) - 1 + p_間隔, l_少数.A_少数側の道.Length);
+                Assert.True(l_変異.Contains(l_少数.A_少数側の道, StringComparison.Ordinal) || l_変異.Contains(Util.V_逆相補(l_少数.A_少数側の道), StringComparison.Ordinal));
+                Assert.InRange(l_少数.A_割合, 0.10D, 0.20D);
+            }
+        }
+
+        /// <summary>
+        /// 違いの所が近くの本道の逆向きの写しなら折り返しの道とみ、置換が固まっただけなら折り返しとみない
+        /// </summary>
+        [Fact]
+        public void 折り返しの道を見分ける()
+        {
+            var l_まわり = Get_乱数配列(200, 61);
+            var l_逆の写し = Util.V_逆相補(l_まわり.Substring(120, 40));
+            Assert.True(MinorPathRescuer.Is折り返しの道(l_まわり.Substring(60, 10) + l_逆の写し, l_まわり));
+            var l_置換 = Get_置換(Get_置換(l_まわり.Substring(60, 40), 15), 25);
+            Assert.False(MinorPathRescuer.Is折り返しの道(l_置換, l_まわり));
+        }
+
+        /// <summary>
         /// 拾い直した少数側には rescued=true、通した少数側の割合の合計が半分を超える親には mixture=possible を付ける
         /// </summary>
         [Fact]

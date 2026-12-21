@@ -45,6 +45,25 @@ namespace Tsugiki.Tests.Utility
         }
 
         /// <summary>
+        /// 大きく切って k に近い長さしかないリードのときだけ、少数派を拾い直す小さい k を返す
+        /// </summary>
+        /// <param name="p_k長">組み上げの k 長</param>
+        /// <param name="p_リード長">切った後のリード長の中央値</param>
+        /// <param name="p_期待値">拾い直しの k 長 (当たらなければ 0)</param>
+        [Theory]
+        [InlineData(63, 86, 51)]
+        [InlineData(61, 85, 51)]
+        [InlineData(63, 150, 0)]
+        [InlineData(59, 100, 0)]
+        [InlineData(45, 75, 0)]
+        [InlineData(35, 40, 0)]
+        [InlineData(63, 0, 0)]
+        public void V_短いリードの拾い直しのk長(int p_k長, int p_リード長, int p_期待値)
+        {
+            Assert.Equal(p_期待値 == 0 ? null : p_期待値, KmerLengthSelector.Get_短いリードの拾い直しのk長(p_k長, [p_リード長]));
+        }
+
+        /// <summary>
         /// リードが短すぎる場合は null を返す
         /// </summary>
         [Fact]
