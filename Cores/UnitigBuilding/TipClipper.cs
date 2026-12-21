@@ -53,6 +53,11 @@ namespace Tsugiki.Cores.UnitigBuilding
         public const int C_許す食い違い数 = 2;
 
         /// <summary>
+        /// プライマーの塩基でできる枝とみなす、違いのある所の、枝の行き止まり側の端からの塩基数の上限 (プライマーの長さの目安)
+        /// </summary>
+        public const int C_プライマーの長さ = 35;
+
+        /// <summary>
         /// 分岐点から先の長さがこれ以下の枝は、配列を問わずに刈る (数塩基では別の配列としての意味を持たない)
         /// </summary>
         public const int C_配列を問わない延び = 10;
@@ -159,11 +164,13 @@ namespace Tsugiki.Cores.UnitigBuilding
             var l_見送った数 = 0;
             var l_回数 = 0;
             var l_繋いだ回数 = 0;
+            var l_プライマーの枝の数 = 0;
             for (var l_泡の回 = 0; l_泡の回 < C_最大の回数; l_泡の回++)
             {
                 while (l_回数 < C_最大の回数)
                 {
-                    var (l_刈る枝, l_見送り) = Get_刈る枝(l_unitig群, p_索引);
+                    var (l_刈る枝, l_見送り) = Get_刈る枝(l_unitig群, p_索引, p_Is継ぎ目を繋ぐ, out var l_プライマーの枝);
+                    l_プライマーの枝の数 += l_プライマーの枝;
                     l_見送った数 = l_見送り;
                     if (l_刈る枝.Count == 0)
                     {
@@ -295,6 +302,10 @@ namespace Tsugiki.Cores.UnitigBuilding
             }
 
             Logger.V_出力(メッセージID.先端を刈った, l_刈った数, l_回数, l_見送った数);
+            if (l_プライマーの枝の数 > 0)
+            {
+                Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] そのうち {l_プライマーの枝の数} 本は、本道より深いが行き止まり側の端から {C_プライマーの長さ} 塩基以内だけが違う枝 (プライマーの塩基でできる枝) として刈った"));
+            }
             if (l_折り返しの数 > 0)
             {
                 Logger.V_出力(メッセージID.折り返しの数, l_折り返しの数);
@@ -537,6 +548,27 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <returns>刈る枝 (分岐点から外へ向かう向き) と、形と深さは合うが配列が道と合わず残した枝の数</returns>
         public static (List<string> A_刈る枝, int A_見送った数) Get_刈る枝(IReadOnlyList<string> p_unitig群, TrustedKmerIndex p_索引)
         {
+            return Get_刈る枝(p_unitig群, p_索引, p_Isプライマーの枝も刈る: false, out _);
+        }
+
+        /// <summary>
+        /// 刈る枝を選ぶ (タイル状のアンプリコンでは、プライマーの塩基でできる枝も深さによらず選ぶ)
+        /// </summary>
+        /// <remarks>
+        /// アンプリコンのリードはプライマーから始まるので、プライマーの塩基が試料のゲノムと違う所では、隣のアンプリコンのリードが
+        /// プライマーの塩基を持って始まり、違いの先で本道に合流する短い行き止まりの枝になる。本道のその所は手前のアンプリコンのリードだけで覆われ、
+        /// 枝のほうが深いこともあるので、深さの比では刈れない。そこで p_Isプライマーの枝も刈る なら、深さの比を満たさない枝でも、
+        /// 本道との違いが C_許す食い違い数 以下で、違いがすべて枝の行き止まり側の端から C_プライマーの長さ 塩基以内にあり、本道が枝より先まで続くなら刈る
+        /// (本道の配列は手前のアンプリコンが読んだ試料の配列)。
+        /// </remarks>
+        /// <param name="p_unitig群">unitig 群</param>
+        /// <param name="p_索引">信頼できる k-mer 集合</param>
+        /// <param name="p_Isプライマーの枝も刈る">真なら、プライマーの塩基でできる枝も深さによらず刈る</param>
+        /// <param name="p_プライマーの枝の数">そのうち、深さの比を満たさずプライマーの違いとみて選んだ枝の数</param>
+        /// <returns>刈る枝と、配列が本道と違うため見送った枝の数</returns>
+        public static (List<string> A_刈る枝, int A_見送った数) Get_刈る枝(IReadOnlyList<string> p_unitig群, TrustedKmerIndex p_索引, bool p_Isプライマーの枝も刈る, out int p_プライマーの枝の数)
+        {
+            p_プライマーの枝の数 = 0;
             var l_k長 = p_索引.A_k長;
             var l_始まり = Get_始まりの表(p_unitig群, l_k長);
             HashSet<string> l_刈る枝 = new(StringComparer.Ordinal);
@@ -560,8 +592,19 @@ namespace Tsugiki.Cores.UnitigBuilding
                     var l_道 = Get_最も深い道(l_始まり, l_枝, p_索引);
                     var l_延び = l_枝.Length - (l_k長 - 1);
                     var l_比 = l_延び <= C_配列を問わない延び ? C_短い延びの深さの比 : C_深さの比;
-                    if (l_道 is null || Get_深さ(p_索引, l_枝, l_枝.Length) > l_比 * Get_深さ(p_索引, l_道, (2 * l_k長) - 1))
+                    if (l_道 is null)
                     {
+                        break;
+                    }
+
+                    if (Get_深さ(p_索引, l_枝, l_枝.Length) > l_比 * Get_深さ(p_索引, l_道, (2 * l_k長) - 1))
+                    {
+                        if (p_Isプライマーの枝も刈る && Isプライマーの違い(l_枝, Get_延ばした道(l_始まり, l_道, l_枝.Length, l_k長), l_k長))
+                        {
+                            _ = l_刈る枝.Add(l_枝);
+                            p_プライマーの枝の数++;
+                        }
+
                         break;
                     }
 
@@ -873,6 +916,24 @@ namespace Tsugiki.Cores.UnitigBuilding
             }
 
             return l_道;
+        }
+
+        /// <summary>
+        /// 枝と本道の違いが、プライマーの塩基でできる違いか (分岐点から先の違いが 1 から C_許す食い違い数 個で、どれも枝の行き止まり側の端から C_プライマーの長さ 塩基以内)
+        /// </summary>
+        /// <param name="p_枝">枝 (分岐点の k-1 塩基を頭に含み、末尾が行き止まり)</param>
+        /// <param name="p_道">分岐点から延ばした本道 (枝より短ければ偽)</param>
+        /// <param name="p_k長">k 長</param>
+        /// <returns>プライマーの違いとみなせば真</returns>
+        public static bool Isプライマーの違い(string p_枝, string p_道, int p_k長)
+        {
+            if (p_道.Length < p_枝.Length)
+            {
+                return false;
+            }
+
+            var l_違い = Enumerable.Range(p_k長 - 1, p_枝.Length - (p_k長 - 1)).Where(x => p_枝[x] != p_道[x]).ToList();
+            return l_違い.Count is > 0 and <= C_許す食い違い数 && l_違い.All(x => x >= p_枝.Length - C_プライマーの長さ);
         }
 
         /// <summary>

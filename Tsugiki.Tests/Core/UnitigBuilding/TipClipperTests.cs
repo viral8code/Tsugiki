@@ -357,6 +357,23 @@ namespace Tsugiki.Tests.Core.UnitigBuilding
             Assert.True(TipClipper.Get_先端を刈ったunitig群(l_索引).Count > 1);
         }
 
+        /// <summary>
+        /// 違いが枝の行き止まり側の端から 35 塩基以内に 1〜2 個だけなら、プライマーの違いとみる
+        /// </summary>
+        [Fact]
+        public void Isプライマーの違い_端の近くの違いだけ()
+        {
+            var l_道 = Get_乱数配列(120, 21);
+            var l_枝 = l_道[..100];
+            string Get_置き換え(string p_配列, int p_位置) => p_配列[..p_位置] + Consts.塩基文字.First(x => x != p_配列[p_位置]) + p_配列[(p_位置 + 1)..];
+            Assert.True(TipClipper.Isプライマーの違い(Get_置き換え(l_枝, 90), l_道, C_k長));
+            Assert.True(TipClipper.Isプライマーの違い(Get_置き換え(Get_置き換え(l_枝, 70), 95), l_道, C_k長));
+            Assert.False(TipClipper.Isプライマーの違い(Get_置き換え(l_枝, 50), l_道, C_k長));
+            Assert.False(TipClipper.Isプライマーの違い(Get_置き換え(Get_置き換え(Get_置き換え(l_枝, 80), 85), 90), l_道, C_k長));
+            Assert.False(TipClipper.Isプライマーの違い(l_枝, l_道, C_k長));
+            Assert.False(TipClipper.Isプライマーの違い(Get_置き換え(l_枝, 90), l_道[..90], C_k長));
+        }
+
         #endregion
 
         #region 内部メソッド
