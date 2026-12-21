@@ -1,0 +1,314 @@
+﻿using Tsugiki.Commons;
+using Tsugiki.Cores.Pipeline;
+using Tsugiki.Cores.UnitigBuilding;
+using Tsugiki.Models.Foundation;
+using Tsugiki.Models.UnitigBuilding;
+using Tsugiki.Utilities;
+
+namespace Tsugiki.Tests.Core.UnitigBuilding
+{
+    /// <summary>
+    /// BubblePhaser (切ったまま残す泡を元のリードの連鎖で株ごとにまとめて通す、もつれをほどく) のテスト
+    /// </summary>
+    public class BubblePhaserTests : IDisposable
+    {
+        #region 定数
+
+        /// <summary>
+        /// 一時ディレクトリの名前の頭
+        /// </summary>
+        private const string C_項目_作業ディレクトリ = "tsugiki_phase_tests_";
+
+        /// <summary>
+        /// GUID 書式
+        /// </summary>
+        private const string C_GUID書式 = "N";
+
+        /// <summary>
+        /// k 長 (枝を見分ける窓が収まる長さ)
+        /// </summary>
+        private const int C_k長 = 31;
+
+        /// <summary>
+        /// ゲノムの長さ
+        /// </summary>
+        private const int C_ゲノム長 = 600;
+
+        /// <summary>
+        /// リードの長さ
+        /// </summary>
+        private const int C_リード長 = 150;
+
+        #endregion
+
+        #region 内部変数
+
+        /// <summary>
+        /// 一時ディレクトリのパス
+        /// </summary>
+        private readonly string _作業ディレクトリ;
+
+        #endregion
+
+        #region コンストラクタ
+
+        /// <summary>
+        /// 一時ディレクトリを作る
+        /// </summary>
+        public BubblePhaserTests()
+        {
+            this._作業ディレクトリ = Path.Combine(Path.GetTempPath(), C_項目_作業ディレクトリ + Guid.NewGuid().ToString(C_GUID書式));
+            _ = Directory.CreateDirectory(this._作業ディレクトリ);
+        }
+
+        #endregion
+
+        #region 公開メソッド
+
+        /// <summary>
+        /// 一時ディレクトリを片付ける
+        /// </summary>
+        public void Dispose()
+        {
+            if (Directory.Exists(this._作業ディレクトリ))
+            {
+                Directory.Delete(this._作業ディレクトリ, recursive: true);
+            }
+
+            GC.SuppressFinalize(this);
+        }
+
+        /// <summary>
+        /// 2 つの株にきれいに分かれる断片の数えは連鎖とみて、枝の番号が入れ替わるかを返す
+        /// </summary>
+        [Fact]
+        public void きれいに分かれる断片は連鎖とみる()
+        {
+            Assert.True(BubblePhaser.Get_連鎖(new int[,] { { 0, 50 }, { 16, 0 } }, 20, 30, 36));
+            Assert.False(BubblePhaser.Get_連鎖(new int[,] { { 40, 1 }, { 0, 12 } }, 20, 30, 23));
+        }
+
+        /// <summary>
+        /// 組み換えの形が多い、片方の株しか見えない、断片が少ない・位置が偏る・向きが偏るなら、連鎖とみない
+        /// </summary>
+        [Fact]
+        public void 根拠の弱い断片は連鎖とみない()
+        {
+            Assert.Null(BubblePhaser.Get_連鎖(new int[,] { { 30, 10 }, { 8, 20 } }, 20, 30, 38));
+            Assert.Null(BubblePhaser.Get_連鎖(new int[,] { { 50, 0 }, { 0, 1 } }, 20, 30, 21));
+            Assert.Null(BubblePhaser.Get_連鎖(new int[,] { { 5, 0 }, { 0, 4 } }, 20, 5, 4));
+            Assert.Null(BubblePhaser.Get_連鎖(new int[,] { { 30, 0 }, { 0, 20 } }, 3, 25, 25));
+            Assert.Null(BubblePhaser.Get_連鎖(new int[,] { { 30, 0 }, { 0, 20 } }, 20, 50, 0));
+        }
+
+        /// <summary>
+        /// 枝の深さの和が前後の配列と合う泡だけ通す
+        /// </summary>
+        [Fact]
+        public void 枝の深さの和が前後と合う泡だけ扱う()
+        {
+            Assert.True(BubblePhaser.Is深さが合う(100, 90, 120));
+            Assert.True(BubblePhaser.Is深さが合う(100, 50, 140));
+            Assert.False(BubblePhaser.Is深さが合う(100, 300, 400));
+            Assert.False(BubblePhaser.Is深さが合う(300, 90, 100));
+            Assert.False(BubblePhaser.Is深さが合う(8, 9, 9));
+            Assert.False(BubblePhaser.Is深さが合う(100, null, null));
+        }
+
+        /// <summary>
+        /// 少数側の多い 2 つの泡は、連鎖で同じ株の枝を選んで 1 本に通し、もう一方の株の道を少数側として残す
+        /// </summary>
+        [Fact]
+        public void 連鎖する泡は同じ株の枝で通す()
+        {
+            var l_ゲノム = Get_乱数配列(C_ゲノム長, 61);
+            var l_株A = Get_置換(l_ゲノム, 300);
+            var l_株B = Get_置換(l_ゲノム, 200);
+            var l_パス = this.Get_リードのファイル((l_株A, 13), (l_株B, 7));
+            using var l_索引 = this.Get_索引((l_株A, 26), (l_株B, 14));
+            var l_結果 = TipClipper.Get_先端を刈ったunitig群(l_索引, new OriginalDepthMeter(l_索引, [l_パス]), p_Is多数側を通す: true, out _, out var l_変異群, out _, [(l_パス, string.Empty)]);
+
+            var l_本体 = Assert.Single(l_結果);
+            Assert.True(string.Equals(l_本体, l_株A, StringComparison.Ordinal) || string.Equals(l_本体, Util.V_逆相補(l_株A), StringComparison.Ordinal));
+            var l_変異 = Assert.Single(l_変異群);
+            Assert.True(l_変異.A_Is通した);
+            Assert.Equal(1, l_変異.A_相のブロック);
+            Assert.False(l_変異.A_Is同点);
+            Assert.InRange(l_変異.A_割合, 0.25D, 0.4D);
+            // 少数側の道は株 B の 2 つの違いを両方持つ
+            var l_少数側 = l_株A.Contains(l_変異.A_多数側の道, StringComparison.Ordinal) ? l_変異.A_少数側の道 : Util.V_逆相補(l_変異.A_少数側の道);
+            Assert.Contains(l_少数側, l_株B, StringComparison.Ordinal);
+            Assert.True(l_少数側.Length > 100);
+        }
+
+        /// <summary>
+        /// リードを渡さなければ、今までどおり少数側の多い泡は切ったまま残す
+        /// </summary>
+        [Fact]
+        public void リードがなければ切ったまま残す()
+        {
+            var l_ゲノム = Get_乱数配列(C_ゲノム長, 61);
+            var l_株A = Get_置換(l_ゲノム, 300);
+            var l_株B = Get_置換(l_ゲノム, 200);
+            using var l_索引 = this.Get_索引((l_株A, 26), (l_株B, 14));
+            var l_結果 = TipClipper.Get_先端を刈ったunitig群(l_索引, new OriginalDepthMeter(l_索引, []), p_Is多数側を通す: true, out _, out var l_変異群, out _);
+            Assert.True(l_結果.Count > 1);
+            Assert.Equal(2, l_変異群.Count(static x => !x.A_Is通した));
+        }
+
+        /// <summary>
+        /// 切る書き方では、リードを渡しても泡を通さない
+        /// </summary>
+        [Fact]
+        public void 切る書き方では連鎖で通さない()
+        {
+            var l_ゲノム = Get_乱数配列(C_ゲノム長, 61);
+            var l_株A = Get_置換(l_ゲノム, 300);
+            var l_株B = Get_置換(l_ゲノム, 200);
+            var l_パス = this.Get_リードのファイル((l_株A, 13), (l_株B, 7));
+            using var l_索引 = this.Get_索引((l_株A, 26), (l_株B, 14));
+            var l_結果 = TipClipper.Get_先端を刈ったunitig群(l_索引, new OriginalDepthMeter(l_索引, [l_パス]), p_Is多数側を通す: false, out _, out var l_変異群, out _, [(l_パス, string.Empty)]);
+            Assert.True(l_結果.Count > 1);
+            Assert.All(l_変異群, static x => Assert.False(x.A_Is通した));
+        }
+
+        /// <summary>
+        /// k 以内の 2 つの違いを 3 つの株が持つもつれは、断片の多い道を通し、ほかの道を同じブロックの少数側として残す
+        /// </summary>
+        [Fact]
+        public void もつれは断片の多い道で通す()
+        {
+            var l_ゲノム = Get_乱数配列(C_ゲノム長, 63);
+            var l_株1 = l_ゲノム;
+            var l_株2 = Get_置換(l_ゲノム, 280);
+            var l_株3 = Get_置換(l_ゲノム, 300);
+            var l_パス = this.Get_リードのファイル((l_株1, 10), (l_株2, 6), (l_株3, 4));
+            using var l_索引 = this.Get_索引((l_株1, 20), (l_株2, 12), (l_株3, 8));
+            var l_結果 = TipClipper.Get_先端を刈ったunitig群(l_索引, new OriginalDepthMeter(l_索引, [l_パス]), p_Is多数側を通す: true, out _, out var l_変異群, out _, [(l_パス, string.Empty)]);
+
+            var l_本体 = Assert.Single(l_結果);
+            Assert.True(string.Equals(l_本体, l_株1, StringComparison.Ordinal) || string.Equals(l_本体, Util.V_逆相補(l_株1), StringComparison.Ordinal));
+            Assert.Equal(2, l_変異群.Count);
+            Assert.All(l_変異群, static x => Assert.Equal(1, x.A_相のブロック));
+        }
+
+        /// <summary>
+        /// 配列の違う浅い行き止まりの枝は、多数側を通す書き方でリードを渡したときだけ刈って繋ぐ
+        /// </summary>
+        [Fact]
+        public void 浅い行き止まりの枝を刈って繋ぐ()
+        {
+            var l_ゲノム = Get_乱数配列(C_ゲノム長, 65);
+            var l_枝 = l_ゲノム[230..300] + Get_乱数配列(31, 66);
+            var l_ゲノムのリード = this.Get_リードのファイル((l_ゲノム, 10));
+            var l_枝のリード = Path.Combine(this._作業ディレクトリ, "tip.fastq");
+            File.WriteAllLines(l_枝のリード, ["@t", l_枝, "+", new string('I', l_枝.Length), "@u", Util.V_逆相補(l_枝), "+", new string('I', l_枝.Length)]);
+            var l_パス = Path.Combine(this._作業ディレクトリ, "all.fastq");
+            File.WriteAllLines(l_パス, File.ReadAllLines(l_ゲノムのリード).Concat(File.ReadAllLines(l_枝のリード)));
+
+            using var l_索引 = this.Get_索引((l_ゲノム, 20), (l_枝, 2));
+            var l_結果 = TipClipper.Get_先端を刈ったunitig群(l_索引, new OriginalDepthMeter(l_索引, [l_パス]), p_Is多数側を通す: true, out _, out _, out _, [(l_パス, string.Empty)]);
+            var l_本体 = Assert.Single(l_結果);
+            Assert.Equal(C_ゲノム長, l_本体.Length);
+
+            using var l_索引2 = this.Get_索引((l_ゲノム, 20), (l_枝, 2));
+            Assert.True(TipClipper.Get_先端を刈ったunitig群(l_索引2, new OriginalDepthMeter(l_索引2, [l_パス]), p_Is多数側を通す: true, out _, out _, out _).Count > 1);
+        }
+
+        /// <summary>
+        /// 相のブロックの少数側は、見出しにブロックの番号と同点の印を書く
+        /// </summary>
+        [Fact]
+        public void 相のブロックを見出しに書く()
+        {
+            var l_少数側 = new 形を決めた配列("ACGT", 配列の形.断片) { A_少数側 = new 少数側の印(1, 20, 0.45D, 泡の種類.その他, A_相のブロック: 3, A_Is同点: true) };
+            var l_見出し = AssemblyApplication.Get_見出し(2, l_少数側);
+            Assert.Contains(" variant=minor variant_of=1 variant_at=20 variant_fraction=0.450 variant_type=other phase_block=3 phase_tie=true", l_見出し, StringComparison.Ordinal);
+        }
+
+        #endregion
+
+        #region 内部メソッド
+
+        /// <summary>
+        /// 位置の 1 塩基を別の塩基に置き換える
+        /// </summary>
+        /// <param name="p_配列">配列</param>
+        /// <param name="p_位置">位置</param>
+        /// <returns>置き換えた配列</returns>
+        private static string Get_置換(string p_配列, int p_位置)
+        {
+            return p_配列[..p_位置] + Consts.塩基文字.First(x => x != p_配列[p_位置]) + p_配列[(p_位置 + 1)..];
+        }
+
+        /// <summary>
+        /// 種を決めた乱数から塩基配列を作る
+        /// </summary>
+        /// <param name="p_長さ">長さ</param>
+        /// <param name="p_種">乱数の種</param>
+        /// <returns>塩基配列</returns>
+        private static string Get_乱数配列(int p_長さ, int p_種)
+        {
+            var l_乱数 = new Random(p_種);
+            return string.Concat(Enumerable.Range(0, p_長さ).Select(_ => Consts.塩基文字[l_乱数.Next(4)]));
+        }
+
+        /// <summary>
+        /// 株ごとに、5 塩基ずつずらしたリードを決めた本数ずつ、向きを交互にして書いた FASTQ を作る (シングルエンド)
+        /// </summary>
+        /// <param name="p_株群">株の配列と、位置ごとのリードの本数</param>
+        /// <returns>ファイルのパス</returns>
+        private string Get_リードのファイル(params (string A_配列, int A_本数)[] p_株群)
+        {
+            var l_パス = Path.Combine(this._作業ディレクトリ, Guid.NewGuid().ToString(C_GUID書式) + ".fastq");
+            var l_行 = new List<string>();
+            foreach (var (l_配列, l_本数) in p_株群)
+            {
+                for (var l_位置 = 0; l_位置 + C_リード長 <= l_配列.Length; l_位置 += 5)
+                {
+                    for (var l_回 = 0; l_回 < l_本数; l_回++)
+                    {
+                        var l_リード = l_配列.Substring(l_位置, C_リード長);
+                        l_行.AddRange(["@r", l_回 % 2 == 0 ? l_リード : Util.V_逆相補(l_リード), "+", new string('I', C_リード長)]);
+                    }
+                }
+            }
+
+            File.WriteAllLines(l_パス, l_行);
+            return l_パス;
+        }
+
+        /// <summary>
+        /// 配列ごとに決めた回数だけ k-mer を数えた索引を作る (カットオフ 2)
+        /// </summary>
+        /// <param name="p_配列群">配列と、その k-mer を数える回数</param>
+        /// <returns>信頼できる k-mer 集合</returns>
+        private TrustedKmerIndex Get_索引(params (string A_配列, int A_回数)[] p_配列群)
+        {
+            ConfigurationManager.A_実行時引数 = new Parameters
+            {
+                A_k長 = C_k長,
+                A_スレッド数 = 1
+            };
+            var l_作業 = Path.Combine(this._作業ディレクトリ, Guid.NewGuid().ToString(C_GUID書式));
+            _ = Directory.CreateDirectory(l_作業);
+            var l_索引 = new TrustedKmerIndex(l_作業, C_k長);
+            foreach (var (l_配列, l_回数) in p_配列群)
+            {
+                var l_塩基列 = l_配列.Select(Util.Get_塩基ID).ToArray();
+                for (var l_位置 = 0; l_位置 + C_k長 <= l_塩基列.Length; l_位置++)
+                {
+                    for (var l_回 = 0; l_回 < l_回数; l_回++)
+                    {
+                        l_索引.V_登録(l_塩基列.AsSpan(l_位置, C_k長));
+                    }
+                }
+            }
+
+            _ = l_索引.V_カットオフ(p_カットオフ: 2UL);
+            return l_索引;
+        }
+
+        #endregion
+    }
+}

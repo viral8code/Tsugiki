@@ -140,8 +140,9 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <param name="p_潰した泡">読み誤りとみて潰した泡</param>
         /// <param name="p_変異">本物の違いとみて残した泡</param>
         /// <param name="p_折り返し">刈った折り返しの枝の、分岐点の向こうの道の頭 (どの配列に付いていたかを数えるため)</param>
+        /// <param name="p_ライブラリ群">間引く前のリードのライブラリ (渡せば、切ったまま残すはずの等長の泡を、連鎖で株ごとにまとめて通す。多数側を通すときだけ)</param>
         /// <returns>枝を刈り泡を片付けた後の unitig 群 (序数順)</returns>
-        public static List<string> Get_先端を刈ったunitig群(TrustedKmerIndex p_索引, OriginalDepthMeter p_深さ計, bool p_Is多数側を通す, out List<潰した泡> p_潰した泡, out List<変異の泡> p_変異, out List<string> p_折り返し)
+        public static List<string> Get_先端を刈ったunitig群(TrustedKmerIndex p_索引, OriginalDepthMeter p_深さ計, bool p_Is多数側を通す, out List<潰した泡> p_潰した泡, out List<変異の泡> p_変異, out List<string> p_折り返し, IReadOnlyList<(string A_順リード, string A_逆リード)>? p_ライブラリ群 = null)
         {
             var l_unitig群 = UnitigBuilder.Get_unitig群(p_索引);
             p_潰した泡 = [];
@@ -285,6 +286,15 @@ namespace Tsugiki.Cores.UnitigBuilding
             p_変異 = Get_変異の泡(ref l_unitig群, p_索引, p_深さ計, p_Is多数側を通す);
             if (p_Is多数側を通す)
             {
+                // 切ったまま残す泡のうち、入口と出口が 1 つずつの等長の泡は、元のリードの連鎖で株ごとにまとめ、多い株の道を通す
+                if (p_ライブラリ群 is { Count: > 0 })
+                {
+                    using (new StageTimer("phase bubbles"))
+                    {
+                        p_変異 = BubblePhaser.Get_相で通した変異(ref l_unitig群, p_索引, p_深さ計, p_変異, p_ライブラリ群);
+                    }
+                }
+
                 foreach (var l_泡 in l_弱い変異)
                 {
                     Logger.V_出力(メッセージID.少数派を別に残した, l_泡.A_種類, l_泡.A_多数側の道.Length, l_泡.A_少数側の道.Length, l_泡.A_多数側の深さ, l_泡.A_少数側の深さ, l_泡.A_割合 * 100D);
@@ -732,7 +742,7 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <param name="p_長さ">続いてほしい長さ</param>
         /// <param name="p_k長">k 長</param>
         /// <returns>その長さまで行き止まらずに続くなら真</returns>
-        private static bool Is先まで続く(Dictionary<string, List<string>> p_始まり, string p_道, int p_長さ, int p_k長)
+        internal static bool Is先まで続く(Dictionary<string, List<string>> p_始まり, string p_道, int p_長さ, int p_k長)
         {
             var l_長さ = p_道.Length;
             var l_末尾 = p_道;
@@ -901,7 +911,7 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// </summary>
         /// <param name="p_索引">信頼できる k-mer 集合</param>
         /// <param name="p_枝">枝</param>
-        private static void V_除去_枝(TrustedKmerIndex p_索引, string p_枝)
+        internal static void V_除去_枝(TrustedKmerIndex p_索引, string p_枝)
         {
             var l_k長 = p_索引.A_k長;
             var l_塩基列 = Util.V_変換_塩基列(p_枝);

@@ -23,6 +23,17 @@
         /// </summary>
         public bool A_Is拾い直した { get; init; }
 
+        /// <summary>
+        /// 切ったまま残すはずの泡を、元のリードの連鎖で株ごとにまとめて通した相のブロックの番号 (1 から、まとめていなければ null)
+        /// </summary>
+        /// <remarks>多数側の道と少数側の道は、ブロックの最初の泡の枝の始まりから最後の泡の枝の終わりまでの、それぞれの株の道</remarks>
+        public int? A_相のブロック { get; init; }
+
+        /// <summary>
+        /// 相のブロックの 2 つの株の割合が近く (少数側が 4 割以上)、どちらが多いか決まらないか
+        /// </summary>
+        public bool A_Is同点 { get; init; }
+
         #endregion
     }
 }
