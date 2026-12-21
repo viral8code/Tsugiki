@@ -1,4 +1,5 @@
 ﻿using System.Text;
+using Tsugiki.IO;
 using Tsugiki.Models.Foundation;
 
 namespace Tsugiki.Commons
@@ -66,6 +67,7 @@ namespace Tsugiki.Commons
             V_追加_行(l_文, $"{Consts.引数キー.クオリティカットオフ} <{C_形式_整数}>", メッセージID.ヘルプ_クオリティカットオフ, Consts.クオリティカットオフの既定値);
             V_追加_行(l_文, $"{Consts.引数キー.間引き深さ} <{C_形式_整数}>", メッセージID.ヘルプ_間引き深さ, Consts.間引き深さの既定値);
             V_追加_行(l_文, $"{Consts.引数キー.アダプター切り} <{Consts.アダプター切り名.自動}|{Consts.アダプター切り名.常に}|{Consts.アダプター切り名.しない}>", メッセージID.ヘルプ_アダプター切り, Consts.アダプター切り名.自動, Consts.アダプター切り名.常に, Consts.アダプター切り名.しない, Consts.アダプターを切る割合 * 100D);
+            V_追加_行(l_文, $"{Consts.引数キー.アンプリコン} <{Consts.アダプター切り名.自動}|{Consts.アダプター切り名.常に}|{Consts.アダプター切り名.しない}>", メッセージID.ヘルプ_アンプリコン, Consts.アダプター切り名.自動, Consts.アダプター切り名.常に, Consts.アダプター切り名.しない, AmpliconSniffer.C_積み上がりの割合の下限 * 100D);
             V_追加_行(l_文, $"{Consts.引数キー.変異の書き方} <{Consts.変異の書き方名.通す}|{Consts.変異の書き方名.切る}>", メッセージID.ヘルプ_変異の書き方, Consts.変異の書き方名.通す, Consts.変異の書き方名.切る, Consts.変異の最小割合 * 100D);
             V_追加_行(l_文, $"{Consts.引数キー.メモリ予算} <{C_形式_容量}>", メッセージID.ヘルプ_メモリ予算, Util.Get_表示用メモリサイズ(Util.Get_既定のメモリ予算()));
             V_追加_行(l_文, $"{Consts.引数キー.メモリ上限} <{C_形式_容量}>", メッセージID.ヘルプ_メモリ上限);

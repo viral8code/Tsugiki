@@ -99,6 +99,9 @@ namespace Tsugiki.IO
                         case Consts.引数キー.アダプター切り:
                             l_引数.A_アダプター切り = Get_アダプター切り(p_引数列[l_位置++]);
                             break;
+                        case Consts.引数キー.アンプリコン:
+                            l_引数.A_アンプリコン扱い = Get_アンプリコン扱い(p_引数列[l_位置++]);
+                            break;
                         case Consts.引数キー.変異の書き方:
                             l_引数.A_変異の書き方 = Get_変異の書き方(p_引数列[l_位置++]);
                             break;
@@ -190,6 +193,22 @@ namespace Tsugiki.IO
                 Consts.言語名.英語 => 言語.英語,
                 Consts.言語名.中国語 => 言語.中国語,
                 _ => throw new ArgumentException($"Unknown language \"{p_言語名}\": expected one of {Consts.言語名.日本語}, {Consts.言語名.英語}, {Consts.言語名.中国語}"),
+            };
+        }
+
+        /// <summary>
+        /// -amp の綴りをアンプリコンの扱いにする
+        /// </summary>
+        /// <param name="p_名前">綴り</param>
+        /// <returns>アンプリコンの扱い</returns>
+        private static アンプリコン扱い Get_アンプリコン扱い(string p_名前)
+        {
+            return p_名前 switch
+            {
+                Consts.アダプター切り名.自動 => アンプリコン扱い.自動,
+                Consts.アダプター切り名.常に => アンプリコン扱い.常に,
+                Consts.アダプター切り名.しない => アンプリコン扱い.しない,
+                _ => throw new ArgumentException($"Unknown amplicon mode \"{p_名前}\": expected one of {Consts.アダプター切り名.自動}, {Consts.アダプター切り名.常に}, {Consts.アダプター切り名.しない}"),
             };
         }
 

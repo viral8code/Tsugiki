@@ -184,6 +184,14 @@ namespace Tsugiki.Cores.Pipeline
             }
 
             KmerLengthSelector.V_解決_k長(l_引数, l_リード長);
+            // タイル状のアンプリコンなら、短く重なる対を 1 本に繋ぐ (k は元のリード長で決めたあと)
+            l_引数.A_Isアンプリコン = l_引数.A_アンプリコン扱い == アンプリコン扱い.常に
+                || (l_引数.A_アンプリコン扱い == アンプリコン扱い.自動 && AmpliconSniffer.Isアンプリコン(l_引数.A_ライブラリ群.SelectMany(static x => new[] { x.A_順リード, x.A_逆リード })));
+            if (l_引数.A_Isアンプリコン)
+            {
+                PairMerger.V_繋ぐ(l_引数, l_一時ディレクトリ);
+            }
+
             Logger.V_出力_そのまま(l_引数.ToString());
             Logger.V_出力_タイムスタンプ();
             V_書き出し_unitig(l_引数, l_一時ディレクトリ, l_リード長);
@@ -277,7 +285,7 @@ namespace Tsugiki.Cores.Pipeline
             // 誤りの枝の木と泡の深さは、元のリードで鎖ごとに数え直す (間引いた索引では比が崩れ、鎖の偏りも見えない)
             var l_深さ計 = new OriginalDepthMeter(l_kmerインデックス, KmerCounting.Get_ファイル群(p_引数).Select(x => x.A_パス));
             // 切ったまま残すはずの泡は、元のリードの連鎖で株ごとにまとめて通す (多数側を通す書き方のときだけ)
-            var l_刈ったunitig群 = TipClipper.Get_先端を刈ったunitig群(l_kmerインデックス, l_深さ計, p_引数.A_変異の書き方 == 変異の書き方.通す, out var l_潰した泡, out var l_変異, out var l_折り返し, p_引数.A_ライブラリ群);
+            var l_刈ったunitig群 = TipClipper.Get_先端を刈ったunitig群(l_kmerインデックス, l_深さ計, p_引数.A_変異の書き方 == 変異の書き方.通す, out var l_潰した泡, out var l_変異, out var l_折り返し, p_引数.A_ライブラリ群, p_引数.A_Isアンプリコン);
             l_kmerインデックス.V_解放_控え();
             var l_unitig群 = FigureEightSplitter.Get_8の字を分けたunitig群(l_刈ったunitig群, p_引数.A_k長);
             List<形を決めた配列> l_配列群;
@@ -285,7 +293,7 @@ namespace Tsugiki.Cores.Pipeline
             {
                 // 深さは間引く前のリードで測る (間引いたリードでは深さが目標へ揃い、末端反復の段差も混入の浅さも見えなくなる)
                 var l_元のファイル群 = KmerCounting.Get_ファイル群(p_引数);
-                l_配列群 = CircularGenomeResolver.Get_形を決めた配列群(l_unitig群, l_kmerインデックス, l_元のファイル群, Tn5Sniffer.IsTn5(l_元のファイル群.Select(static x => x.A_パス)));
+                l_配列群 = CircularGenomeResolver.Get_形を決めた配列群(l_unitig群, l_kmerインデックス, l_元のファイル群, Tn5Sniffer.IsTn5(l_元のファイル群.Select(static x => x.A_パス)), p_引数.A_Isアンプリコン);
             }
 
             l_配列群 = [.. l_配列群.Select(x => x with { A_潰した泡数 = Get_潰した泡の数(x, l_潰した泡, p_引数.A_k長), A_折り返し数 = Get_含む数(x, l_折り返し, p_引数.A_k長) })];
@@ -363,14 +371,20 @@ namespace Tsugiki.Cores.Pipeline
 
             long l_残した数;
             long l_総数;
+            long l_段差の数;
             using (l_索引)
             using (new StageTimer($"thinning k={p_引数.A_k長}"))
             {
                 l_索引.V_適用_カットオフ(KmerCounting.C_門を使うカットオフの下限);
-                p_ファイル群 = ReadNormalizer.Get_間引いたファイル群(p_引数, l_索引, Path.Combine(p_一時ディレクトリ, C_間引いたリードの置き場所名), p_引数.A_間引き深さ, out l_残した数, out l_総数);
+                p_ファイル群 = ReadNormalizer.Get_間引いたファイル群(p_引数, l_索引, Path.Combine(p_一時ディレクトリ, C_間引いたリードの置き場所名), p_引数.A_間引き深さ, out l_残した数, out l_総数, out l_段差の数);
             }
 
             Logger.V_出力(メッセージID.深さを間引いた, l_深さ, p_引数.A_間引き深さ, l_残した数, l_総数);
+            if (l_段差の数 > 0L)
+            {
+                Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] 深さの段差をまたぐリード (組) {l_段差の数:N0} 本 ({100D * l_段差の数 / Math.Max(1L, l_総数):F1}%) は、浅い側の深さで残すかを決めた"));
+            }
+
             return KmerCounting.Get_カットオフを決めた索引(Path.Combine(p_一時ディレクトリ, C_間引いた後のkmer作業ディレクトリ名), p_引数.A_k長, p_ファイル群, p_引数);
         }
 

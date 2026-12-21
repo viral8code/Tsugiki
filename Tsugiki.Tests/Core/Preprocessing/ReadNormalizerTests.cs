@@ -150,6 +150,43 @@ namespace Tsugiki.Tests.Core.Preprocessing
         }
 
         /// <summary>
+        /// リードの端に k 以上続く浅い並びは浅い段とみて、その深さで残すかを決める
+        /// </summary>
+        [Fact]
+        public void Get_段差を見たリードの深さ_端の浅い段()
+        {
+            List<ulong> l_値群 = [.. Enumerable.Repeat(5_000UL, 20), .. Enumerable.Repeat(300UL, 40)];
+            var l_位置群 = Enumerable.Range(0, 60).Select(static x => x * 4).ToList();
+            Assert.Equal(300UL, ReadNormalizer.Get_段差を見たリードの深さ(l_値群, l_位置群, 60, 63, out var l_Is段差));
+            Assert.True(l_Is段差);
+        }
+
+        /// <summary>
+        /// 中ほどの短い浅い並び (近い 2 つの違い) は段とみず、2k 以上続けば段とみる
+        /// </summary>
+        [Fact]
+        public void Get_段差を見たリードの深さ_中ほどは2kから()
+        {
+            List<ulong> l_短い = [.. Enumerable.Repeat(5_000UL, 20), .. Enumerable.Repeat(30UL, 25), .. Enumerable.Repeat(5_000UL, 20)];
+            var l_位置群 = Enumerable.Range(0, 100).Select(static x => x * 4).ToList();
+            Assert.Equal(5_000UL, ReadNormalizer.Get_段差を見たリードの深さ(l_短い, l_位置群, l_短い.Count, 63, out var l_Is段差));
+            Assert.False(l_Is段差);
+            List<ulong> l_長い = [.. Enumerable.Repeat(5_000UL, 10), .. Enumerable.Repeat(300UL, 40), .. Enumerable.Repeat(5_000UL, 10)];
+            Assert.Equal(300UL, ReadNormalizer.Get_段差を見たリードの深さ(l_長い, l_位置群, l_長い.Count, 63, out _));
+        }
+
+        /// <summary>
+        /// 端の浅い並びでも、ほとんど 1 回しか出ない (読み誤りが続く末尾) なら段とみない
+        /// </summary>
+        [Fact]
+        public void Get_段差を見たリードの深さ_誤りの続く末尾は段でない()
+        {
+            List<ulong> l_値群 = [.. Enumerable.Repeat(5_000UL, 30), .. Enumerable.Repeat(1UL, 30)];
+            var l_位置群 = Enumerable.Range(0, 60).Select(static x => x * 4).ToList();
+            Assert.Equal(5_000UL, ReadNormalizer.Get_段差を見たリードの深さ(l_値群, l_位置群, 60, 63, out _));
+        }
+
+        /// <summary>
         /// 中央値は並べた中ほど (偶数個なら下側)、空なら 0
         /// </summary>
         [Fact]

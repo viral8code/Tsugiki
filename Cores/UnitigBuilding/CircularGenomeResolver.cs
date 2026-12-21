@@ -54,8 +54,10 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <param name="p_kmerインデックス">組み上げに使った索引 (環の継ぎ目の分岐を確かめる)</param>
         /// <param name="p_ファイル群">組み上げに使ったリードのファイル</param>
         /// <param name="p_Is端の消えるライブラリ">分子の端が残らない作り方 (Tn5) のライブラリか</param>
+        /// <param name="p_Isアンプリコン">タイル状のアンプリコンのデータか (リードの始まりはプライマーの位置に、深さはアンプリコンごとに決まるので、
+        /// 環の形も混入の印も決めない。環は 1 周ぶんを topology=unresolved で書き、深さと成分の番号は書くが contamination=suspected は付けない)</param>
         /// <returns>形を決めた配列 (塩基列の辞書順)</returns>
-        public static List<形を決めた配列> Get_形を決めた配列群(IReadOnlyList<string> p_unitig群, TrustedKmerIndex p_kmerインデックス, IReadOnlyList<(string A_パス, int A_Phredオフセット)> p_ファイル群, bool p_Is端の消えるライブラリ = false)
+        public static List<形を決めた配列> Get_形を決めた配列群(IReadOnlyList<string> p_unitig群, TrustedKmerIndex p_kmerインデックス, IReadOnlyList<(string A_パス, int A_Phredオフセット)> p_ファイル群, bool p_Is端の消えるライブラリ = false, bool p_Isアンプリコン = false)
         {
             var l_k長 = p_kmerインデックス.A_k長;
             List<string> l_本体群 = [];
@@ -82,8 +84,20 @@ namespace Tsugiki.Cores.UnitigBuilding
             var l_始まり群 = ReadStartCounter.Get_リードの始まり(l_本体群, l_Is環, l_錨の長さ, p_ファイル群.Select(static x => x.A_パス));
             var l_判定群 = ContaminationMarker.Get_判定群(p_unitig群, [.. l_本体群.Select(static x => x.Length)], l_始まり群, l_k長);
             List<形を決めた配列> l_結果 = [];
+            if (p_Isアンプリコン)
+            {
+                Logger.V_出力_そのまま("[Info] タイル状のアンプリコンのデータなので、環の形と混入の印は決めない (環は 1 周ぶんを topology=unresolved で書き、contamination=suspected は付けない)");
+            }
+
             for (var l_番号 = 0; l_番号 < l_本体群.Count; l_番号++)
             {
+                if (p_Isアンプリコン)
+                {
+                    var l_判定 = l_判定群[l_番号];
+                    l_結果.Add(new 形を決めた配列(l_本体群[l_番号], l_Is環[l_番号] ? 配列の形.保留 : 配列の形.断片) { A_混入 = l_判定 with { A_Is混入の疑い = false } });
+                    continue;
+                }
+
                 var l_形 = l_Is環[l_番号] ? Get_形を決めた環の全体(l_本体群[l_番号], l_始まり群[l_番号], l_継ぎ目に枝[l_番号], p_Is端の消えるライブラリ) : new 形を決めた配列(l_本体群[l_番号], 配列の形.断片);
                 l_結果.Add(l_形 with { A_混入 = l_判定群[l_番号] });
             }

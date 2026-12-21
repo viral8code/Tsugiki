@@ -53,6 +53,11 @@ namespace Tsugiki.Cores.Preprocessing
         public const int C_引くkmerの間隔 = 4;
 
         /// <summary>
+        /// リードの端に続く浅い k-mer の並びを本物の浅い段とみるのに要る、並びの出現回数の中央値の下限
+        /// </summary>
+        public const ulong C_浅い段の下限 = 3UL;
+
+        /// <summary>
         /// 残すかどうかを決める乱数の種
         /// </summary>
         private const ulong C_種 = 0x9E3779B97F4A7C15UL;
@@ -140,6 +145,76 @@ namespace Tsugiki.Cores.Preprocessing
         }
 
         /// <summary>
+        /// 深さの段差をまたぐリード (ペア) の深さを見積もる (並びは書き換える)
+        /// </summary>
+        /// <param name="p_値群">R1、R2 の順に並べた、引いた k-mer の出現回数</param>
+        /// <param name="p_位置群">p_値群 と同じ順の、k-mer のリードの中での始まりの位置</param>
+        /// <param name="p_R1の数">p_値群 のうち R1 の k-mer の数 (シングルエンドなら全部)</param>
+        /// <param name="p_k長">k-mer の長さ</param>
+        /// <param name="p_Is段差">浅い段を見て深さを下げたなら真</param>
+        /// <returns>見積もった深さ、確かな k-mer がなければ 0</returns>
+        /// <remarks>
+        /// タイル状のアンプリコンでは、隣のアンプリコンとの重なりの所だけが何十倍も深く、そこから始まるリードの残りが浅い。
+        /// 最大の 1 割に届かない k-mer を誤りとして除くと浅い側がまるごと消え、重なりの深さで間引かれて浅いアンプリコンが組めなくなる。
+        /// 読み誤り 1 つが壊す k-mer は始まりの位置で k 個までなので、リードの端から始まりの位置で k 以上続く浅い並びは、
+        /// 誤りではなく浅い段とみて、その中央値 (C_浅い段の下限 以上のとき) と確かな k-mer の中央値の小さいほうを深さにする。
+        /// リードの中ほどの浅い並びは 2k 以上の幅を求める (k 以内で固まった 2 つの違い (少数派の株) が壊す幅は 2k 未満)。
+        /// アンプリコンを丸ごと 1 本に繋いだリードでは、両端が隣との深い重なりで、浅い所は中ほどにある。
+        /// タイル状のアンプリコンのデータでだけ使う (株の混ざったショットガンでは、少数株のリードの残り方が変わり、切る書き方で配列が細かく切れた)。
+        /// </remarks>
+        public static ulong Get_段差を見たリードの深さ(List<ulong> p_値群, List<int> p_位置群, int p_R1の数, int p_k長, out bool p_Is段差)
+        {
+            p_Is段差 = false;
+            if (p_値群.Count == 0)
+            {
+                return 0UL;
+            }
+
+            var l_下限 = Math.Max(1UL, p_値群.Max() * C_確かなkmerの割合 / 100UL);
+            var l_浅い段 = ulong.MaxValue;
+            foreach (var (l_始め, l_終わり) in new[] { (0, p_R1の数), (p_R1の数, p_値群.Count) })
+            {
+                if (l_終わり - l_始め <= 0)
+                {
+                    continue;
+                }
+
+                // 浅い k-mer の連なりごとに、端に続くものは k 以上、中ほどのものは 2k 以上の幅があれば浅い段とみる
+                var l_位置 = l_始め;
+                while (l_位置 < l_終わり)
+                {
+                    if (p_値群[l_位置] >= l_下限)
+                    {
+                        l_位置++;
+                        continue;
+                    }
+
+                    var l_から = l_位置;
+                    while (l_位置 < l_終わり && p_値群[l_位置] < l_下限)
+                    {
+                        l_位置++;
+                    }
+
+                    var l_Is端 = l_から == l_始め || l_位置 == l_終わり;
+                    if (p_位置群[l_位置 - 1] - p_位置群[l_から] < (l_Is端 ? p_k長 : 2 * p_k長))
+                    {
+                        continue;
+                    }
+
+                    var l_中央値 = Get_中央値(p_値群.GetRange(l_から, l_位置 - l_から));
+                    if (l_中央値 >= C_浅い段の下限)
+                    {
+                        l_浅い段 = Math.Min(l_浅い段, l_中央値);
+                    }
+                }
+            }
+
+            var l_確か = Get_リードの深さ(p_値群);
+            p_Is段差 = l_浅い段 < l_確か;
+            return Math.Min(l_確か, l_浅い段);
+        }
+
+        /// <summary>
         /// 値の中央値を返す (並びは書き換える)、空なら 0
         /// </summary>
         /// <param name="p_値群">出現回数の並び</param>
@@ -163,7 +238,8 @@ namespace Tsugiki.Cores.Preprocessing
         /// <param name="p_品質下限">これ未満の文字の塩基を N とみなす</param>
         /// <param name="p_kmerインデックス">カットオフを掛けた (出現回数を引ける) 索引</param>
         /// <param name="p_値群">足す先</param>
-        public static void V_追加_出現回数(string p_配列, string p_クオリティ, int p_品質下限, TrustedKmerIndex p_kmerインデックス, List<ulong> p_値群)
+        /// <param name="p_位置群">引いた k-mer のリードの中での始まりの位置を足す先 (要らなければ null)</param>
+        public static void V_追加_出現回数(string p_配列, string p_クオリティ, int p_品質下限, TrustedKmerIndex p_kmerインデックス, List<ulong> p_値群, List<int>? p_位置群 = null)
         {
             var l_k長 = p_kmerインデックス.A_k長;
             if (p_配列.Length < l_k長)
@@ -179,6 +255,7 @@ namespace Tsugiki.Cores.Preprocessing
                     if (l_窓.Is成功_追加(p_クオリティ[l_位置] < p_品質下限 ? 'N' : p_配列[l_位置], out var l_キー) && (l_位置 - l_k長 + 1) % C_引くkmerの間隔 == 0)
                     {
                         p_値群.Add(p_kmerインデックス.Get_カバレッジ_正規形(l_キー.A_上位, l_キー.A_下位));
+                        p_位置群?.Add(l_位置 - l_k長 + 1);
                     }
                 }
 
@@ -191,6 +268,7 @@ namespace Tsugiki.Cores.Preprocessing
                 if (l_長い窓.Is成功_追加(p_クオリティ[l_位置] < p_品質下限 ? 'N' : p_配列[l_位置], out var l_キー) && (l_位置 - l_k長 + 1) % C_引くkmerの間隔 == 0)
                 {
                     p_値群.Add(p_kmerインデックス.Get_カバレッジ_正規形(l_キー));
+                    p_位置群?.Add(l_位置 - l_k長 + 1);
                 }
             }
         }
@@ -204,14 +282,16 @@ namespace Tsugiki.Cores.Preprocessing
         /// <param name="p_目標の深さ">残す k-mer の深さ</param>
         /// <param name="p_残した数">残したリード (ペア) の数</param>
         /// <param name="p_総数">読んだリード (ペア) の数</param>
+        /// <param name="p_段差の数">深さの段差をまたぐとみて、浅い段の深さで残すかを決めたリード (ペア) の数</param>
         /// <returns>間引いたリードのファイルと Phred オフセット (R1・R2 をライブラリの順に)</returns>
-        public static List<(string A_パス, int A_Phredオフセット)> Get_間引いたファイル群(Parameters p_引数, TrustedKmerIndex p_kmerインデックス, string p_書き出し先, ulong p_目標の深さ, out long p_残した数, out long p_総数)
+        public static List<(string A_パス, int A_Phredオフセット)> Get_間引いたファイル群(Parameters p_引数, TrustedKmerIndex p_kmerインデックス, string p_書き出し先, ulong p_目標の深さ, out long p_残した数, out long p_総数, out long p_段差の数)
         {
             _ = Directory.CreateDirectory(p_書き出し先);
             List<(string A_パス, int A_Phredオフセット)> l_ファイル群 = [];
             var l_通し番号 = 0UL;
             p_残した数 = 0L;
             p_総数 = 0L;
+            p_段差の数 = 0L;
             for (var l_引 = 0; l_引 < p_引数.A_ライブラリ数; l_引++)
             {
                 var (l_順リード, l_逆リード) = p_引数.A_ライブラリ群[l_引];
@@ -219,9 +299,10 @@ namespace Tsugiki.Cores.Preprocessing
                 var l_Isペアエンド = !string.IsNullOrWhiteSpace(l_逆リード);
                 var l_出力1 = Path.Combine(p_書き出し先, string.Format(System.Globalization.CultureInfo.InvariantCulture, C_ファイル名の書式, l_引 + 1, 1));
                 var l_出力2 = l_Isペアエンド ? Path.Combine(p_書き出し先, string.Format(System.Globalization.CultureInfo.InvariantCulture, C_ファイル名の書式, l_引 + 1, 2)) : null;
-                var (l_残した数, l_総数) = V_間引き_ライブラリ(l_順リード, l_Isペアエンド ? l_逆リード : null, l_出力1, l_出力2, l_Phred + p_引数.A_クオリティカットオフ, p_kmerインデックス, p_目標の深さ, ref l_通し番号);
+                var (l_残した数, l_総数, l_段差の数) = V_間引き_ライブラリ(l_順リード, l_Isペアエンド ? l_逆リード : null, l_出力1, l_出力2, l_Phred + p_引数.A_クオリティカットオフ, p_kmerインデックス, p_目標の深さ, p_引数.A_Isアンプリコン, ref l_通し番号);
                 p_残した数 += l_残した数;
                 p_総数 += l_総数;
+                p_段差の数 += l_段差の数;
                 l_ファイル群.Add((l_出力1, l_Phred));
                 if (l_出力2 is not null)
                 {
@@ -319,9 +400,10 @@ namespace Tsugiki.Cores.Preprocessing
         /// <param name="p_品質下限">これ未満の文字の塩基を N とみなす</param>
         /// <param name="p_kmerインデックス">出現回数を引ける索引</param>
         /// <param name="p_目標の深さ">残す k-mer の深さ</param>
+        /// <param name="p_Is段差を見る">真なら深さの段差を見てリードの深さを決める (タイル状のアンプリコンのとき)</param>
         /// <param name="p_通し番号">入力全体での通し番号 (読んだ分だけ進める)</param>
-        /// <returns>残した数と読んだ数</returns>
-        private static (long A_残した数, long A_総数) V_間引き_ライブラリ(string p_順リード, string? p_逆リード, string p_出力1, string? p_出力2, int p_品質下限, TrustedKmerIndex p_kmerインデックス, ulong p_目標の深さ, ref ulong p_通し番号)
+        /// <returns>残した数と読んだ数、浅い段を見て深さを下げた数</returns>
+        private static (long A_残した数, long A_総数, long A_段差の数) V_間引き_ライブラリ(string p_順リード, string? p_逆リード, string p_出力1, string? p_出力2, int p_品質下限, TrustedKmerIndex p_kmerインデックス, ulong p_目標の深さ, bool p_Is段差を見る, ref ulong p_通し番号)
         {
             using var l_読み込み1 = new FastqReader(p_順リード);
             using var l_読み込み2 = p_逆リード is null ? null : new FastqReader(p_逆リード);
@@ -330,6 +412,7 @@ namespace Tsugiki.Cores.Preprocessing
             var l_並列 = new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, ConfigurationManager.A_実行時引数.A_スレッド数) };
             var l_残した数 = 0L;
             var l_総数 = 0L;
+            var l_段差の数 = 0L;
             var l_束1 = new List<(string A_ID, string A_配列, string A_クオリティ)>(C_まとめる数);
             var l_束2 = new List<(string A_ID, string A_配列, string A_クオリティ)>(C_まとめる数);
             var l_残す = new bool[C_まとめる数];
@@ -354,17 +437,27 @@ namespace Tsugiki.Cores.Preprocessing
                 }
 
                 var l_開始番号 = p_通し番号;
-                _ = Parallel.For(0, l_束1.Count, l_並列, () => new List<ulong>(), (i, _, l_値群) =>
+                _ = Parallel.For(0, l_束1.Count, l_並列, () => (new List<ulong>(), new List<int>()), (i, _, l_作業) =>
                 {
+                    var (l_値群, l_位置群) = l_作業;
                     l_値群.Clear();
-                    V_追加_出現回数(l_束1[i].A_配列, l_束1[i].A_クオリティ, p_品質下限, p_kmerインデックス, l_値群);
+                    l_位置群.Clear();
+                    V_追加_出現回数(l_束1[i].A_配列, l_束1[i].A_クオリティ, p_品質下限, p_kmerインデックス, l_値群, l_位置群);
+                    var l_R1の数 = l_値群.Count;
                     if (l_読み込み2 is not null)
                     {
-                        V_追加_出現回数(l_束2[i].A_配列, l_束2[i].A_クオリティ, p_品質下限, p_kmerインデックス, l_値群);
+                        V_追加_出現回数(l_束2[i].A_配列, l_束2[i].A_クオリティ, p_品質下限, p_kmerインデックス, l_値群, l_位置群);
                     }
 
-                    l_残す[i] = Is残す(l_開始番号 + (ulong)i, Get_リードの深さ(l_値群), p_目標の深さ);
-                    return l_値群;
+                    var l_Is段差 = false;
+                    var l_深さ = p_Is段差を見る ? Get_段差を見たリードの深さ(l_値群, l_位置群, l_R1の数, p_kmerインデックス.A_k長, out l_Is段差) : Get_リードの深さ(l_値群);
+                    l_残す[i] = Is残す(l_開始番号 + (ulong)i, l_深さ, p_目標の深さ);
+                    if (l_Is段差)
+                    {
+                        Interlocked.Increment(ref l_段差の数);
+                    }
+
+                    return l_作業;
                 }, static _ => { });
                 for (var l_番号 = 0; l_番号 < l_束1.Count; l_番号++)
                 {
@@ -390,7 +483,7 @@ namespace Tsugiki.Cores.Preprocessing
                 p_通し番号 += (ulong)l_束1.Count;
             }
 
-            return (l_残した数, l_総数);
+            return (l_残した数, l_総数, l_段差の数);
         }
 
         /// <summary>

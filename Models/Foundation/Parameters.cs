@@ -326,6 +326,16 @@ namespace Tsugiki.Models.Foundation
         public アダプター切り A_アダプター切り { get; set; } = アダプター切り.自動;
 
         /// <summary>
+        /// タイル状のアンプリコンのデータとして扱うかどうか (-amp の指定)
+        /// </summary>
+        public アンプリコン扱い A_アンプリコン扱い { get; set; } = アンプリコン扱い.自動;
+
+        /// <summary>
+        /// タイル状のアンプリコンのデータとして扱うと決めたか (自動なら、リードの先頭の積み上がりを見て決めた結果)
+        /// </summary>
+        public bool A_Isアンプリコン { get; set; }
+
+        /// <summary>
         /// 本物の違いとみた泡の書き方
         /// </summary>
         public 変異の書き方 A_変異の書き方 { get; set; } = 変異の書き方.通す;
@@ -535,6 +545,7 @@ namespace Tsugiki.Models.Foundation
                 quality cutoff: {this.A_クオリティカットオフ}
                 depth thinning target: {(this.A_間引き深さ == 0UL ? C_間引かない表示 : this.A_間引き深さ.ToString(System.Globalization.CultureInfo.InvariantCulture))}
                 adapter trimming: {Get_アダプター切り名(this.A_アダプター切り)}
+                amplicon: {Get_アンプリコン扱い名(this.A_アンプリコン扱い)}
                 minor variants: {(this.A_変異の書き方 == 変異の書き方.切る ? Consts.変異の書き方名.切る : Consts.変異の書き方名.通す)}
                 {(this.A_Isオンメモリ ? C_オンメモリのメモリ予算の見出し : C_メモリ予算の見出し)}: {this.A_メモリ予算}
                 {C_メモリ上限の見出し}: {this.A_メモリ上限 ?? C_メモリ上限なしの表示}
@@ -591,6 +602,21 @@ namespace Tsugiki.Models.Foundation
             {
                 アダプター切り.常に => Consts.アダプター切り名.常に,
                 アダプター切り.しない => Consts.アダプター切り名.しない,
+                _ => Consts.アダプター切り名.自動,
+            };
+        }
+
+        /// <summary>
+        /// -amp に書く綴り
+        /// </summary>
+        /// <param name="p_扱い">綴りへ変換する扱い</param>
+        /// <returns>-amp に書く綴り</returns>
+        private static string Get_アンプリコン扱い名(アンプリコン扱い p_扱い)
+        {
+            return p_扱い switch
+            {
+                アンプリコン扱い.常に => Consts.アダプター切り名.常に,
+                アンプリコン扱い.しない => Consts.アダプター切り名.しない,
                 _ => Consts.アダプター切り名.自動,
             };
         }

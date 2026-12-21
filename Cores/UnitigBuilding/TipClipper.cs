@@ -63,6 +63,11 @@ namespace Tsugiki.Cores.UnitigBuilding
         public const int C_最大の回数 = 10;
 
         /// <summary>
+        /// 継ぎ目を繋ぐ回数の上限 (タイル状のアンプリコンのデータだけ)
+        /// </summary>
+        public const int C_継ぎ目を繋ぐ回数の上限 = 100;
+
+        /// <summary>
         /// まとめて刈る誤りの枝の木の、unitig の数の上限
         /// </summary>
         public const int C_木の節の上限 = 8;
@@ -141,8 +146,9 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <param name="p_変異">本物の違いとみて残した泡</param>
         /// <param name="p_折り返し">刈った折り返しの枝の、分岐点の向こうの道の頭 (どの配列に付いていたかを数えるため)</param>
         /// <param name="p_ライブラリ群">間引く前のリードのライブラリ (渡せば、切ったまま残すはずの等長の泡を、連鎖で株ごとにまとめて通す。多数側を通すときだけ)</param>
+        /// <param name="p_Is継ぎ目を繋ぐ">真なら、k-1 塩基より短く重なる行き止まりの端どうし (タイル状のアンプリコンの継ぎ目) を繋ぐ</param>
         /// <returns>枝を刈り泡を片付けた後の unitig 群 (序数順)</returns>
-        public static List<string> Get_先端を刈ったunitig群(TrustedKmerIndex p_索引, OriginalDepthMeter p_深さ計, bool p_Is多数側を通す, out List<潰した泡> p_潰した泡, out List<変異の泡> p_変異, out List<string> p_折り返し, IReadOnlyList<(string A_順リード, string A_逆リード)>? p_ライブラリ群 = null)
+        public static List<string> Get_先端を刈ったunitig群(TrustedKmerIndex p_索引, OriginalDepthMeter p_深さ計, bool p_Is多数側を通す, out List<潰した泡> p_潰した泡, out List<変異の泡> p_変異, out List<string> p_折り返し, IReadOnlyList<(string A_順リード, string A_逆リード)>? p_ライブラリ群 = null, bool p_Is継ぎ目を繋ぐ = false)
         {
             var l_unitig群 = UnitigBuilder.Get_unitig群(p_索引);
             p_潰した泡 = [];
@@ -152,6 +158,7 @@ namespace Tsugiki.Cores.UnitigBuilding
             var l_刈った数 = 0;
             var l_見送った数 = 0;
             var l_回数 = 0;
+            var l_繋いだ回数 = 0;
             for (var l_泡の回 = 0; l_泡の回 < C_最大の回数; l_泡の回++)
             {
                 while (l_回数 < C_最大の回数)
@@ -171,6 +178,16 @@ namespace Tsugiki.Cores.UnitigBuilding
                     l_刈った数 += l_刈る枝.Count;
                     l_回数++;
                     l_unitig群 = UnitigBuilder.Get_unitig群(p_索引);
+                }
+
+                // k-1 塩基より短い重なりで途切れた行き止まりの端どうし (タイル状のアンプリコンの継ぎ目) を繋ぎ、枝を刈り直す。
+                // 繋ぐと次の継ぎ目が行き止まりになることがあるので、繋いだ回は泡の回に数えない (繋ぐ回は別に上限を置く)
+                if (p_Is継ぎ目を繋ぐ && l_繋いだ回数 < C_継ぎ目を繋ぐ回数の上限 && GapJoiner.V_繋ぐ(p_索引, GapJoiner.Get_継ぎ目(l_unitig群, p_索引)) > 0)
+                {
+                    l_繋いだ回数++;
+                    l_泡の回--;
+                    l_unitig群 = UnitigBuilder.Get_unitig群(p_索引);
+                    continue;
                 }
 
                 var l_木群 = Get_木の候補(l_unitig群, p_索引);

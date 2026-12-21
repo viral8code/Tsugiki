@@ -169,6 +169,11 @@
             public const string アダプター切り = "-at";
 
             /// <summary>
+            /// タイル状のアンプリコンのデータとして扱うかどうか
+            /// </summary>
+            public const string アンプリコン = "-amp";
+
+            /// <summary>
             /// 少数派の違いの書き方
             /// </summary>
             public const string 変異の書き方 = "-vm";
