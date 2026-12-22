@@ -10,7 +10,7 @@ using Tsugiki.Utilities;
 namespace Tsugiki.Cores.LongRead
 {
     /// <summary>
-    /// Nanopore の長いリードだけで組み立てる経路 (短いリードの de Bruijn グラフとは別)
+    /// Nanopore の長いリードで組み立てる経路 (短いリードの de Bruijn グラフとは別。短いリードがあれば塩基を直すのに使う)
     /// </summary>
     /// <remarks>
     /// 深さの多い側から順に、種のリードを両端へ延ばして配列を作り (<see cref="ContigExtender"/>)、
@@ -130,6 +130,18 @@ namespace Tsugiki.Cores.LongRead
             }
 
             var l_配列群 = Get_配列群(l_集まり);
+            if (p_引数.A_ライブラリ群.Count > 0)
+            {
+                // 同じ試料の短いリードがあれば、組み上げた配列の塩基だけを直す (繋がり・本数・形は変えない)
+                using (new StageTimer("short read correction"))
+                {
+                    var l_短いリード = FastqReader.Get_全ペア塩基列(p_引数.A_ライブラリ群)
+                        .SelectMany(static x => new[] { x.A_順リード, x.A_逆リード })
+                        .Where(static x => x.Length > 0);
+                    l_配列群 = ShortReadCorrector.Get_直した配列群(l_配列群, l_短いリード, p_引数.A_スレッド数);
+                }
+            }
+
             var l_出力パス = Path.Combine(p_一時ディレクトリ, Consts.Unitigファイル名);
             using (var l_書き込み = new FastaWriter(l_出力パス))
             {
@@ -377,6 +389,7 @@ namespace Tsugiki.Cores.LongRead
             var l_割合の合計 = new double[p_配列群.Count];
             List<形を決めた配列> l_少数側群 = [];
             var l_書いた違い = p_配列群.Select(static _ => new HashSet<(int, string)>()).ToArray();
+            var l_違う位置 = p_配列群.Select(static _ => new SortedSet<int>()).ToArray();
             var l_ブロック番号 = 0;
             foreach (var l_外した in p_外した群)
             {
@@ -388,8 +401,11 @@ namespace Tsugiki.Cores.LongRead
                     var l_割合 = l_他側の長さ / (double)l_ブロック.A_票.Sum(x => (long)l_合わせた.A_リード群[x.A_リード].Length);
                     var l_親 = l_ブロック.A_配列番号;
                     var l_足した = false;
+                    l_違う位置[l_親].UnionWith(l_ブロック.A_位置群);
                     foreach (var (l_配列, l_違い, l_種類) in Get_少数側の配列群(l_合わせた.Get_一部(l_他側), p_配列群[l_親].A_配列, l_ブロック.A_位置群))
                     {
+                        l_違う位置[l_親].UnionWith(l_違い.Select(static x => x.A_位置));
+
                         // 前の組で書いた違いがほとんどなら、同じ株を分け残した分なので書かない
                         if (l_違い.Count(l_書いた違い[l_親].Contains) >= C_書いた違いの割合 * l_違い.Count)
                         {
@@ -412,7 +428,7 @@ namespace Tsugiki.Cores.LongRead
                 }
             }
 
-            return [.. p_配列群.Select((x, i) => x with { A_少数側の数 = l_少数側の数[i], A_少数側の割合の合計 = l_割合の合計[i] }), .. l_少数側群];
+            return [.. p_配列群.Select((x, i) => x with { A_少数側の数 = l_少数側の数[i], A_少数側の割合の合計 = l_割合の合計[i], A_株の違う位置群 = [.. l_違う位置[i]] }), .. l_少数側群];
         }
 
         /// <summary>

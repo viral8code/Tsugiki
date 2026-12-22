@@ -171,11 +171,6 @@ namespace Tsugiki.IO
                 return $"{Consts.引数キー.オンメモリ} and {Consts.引数キー.メモリ予算} cannot be used together: {Consts.引数キー.オンメモリ} keeps every k-mer counting run in memory, so the budget would only set the size of each counting pass and would not cap total memory";
             }
 
-            if (p_指定済み.Contains(Consts.引数キー.長リードのパス) && p_指定済み.Overlaps([Consts.引数キー.リード1のパス, Consts.引数キー.リード2のパス, Consts.引数キー.シングルのパス]))
-            {
-                return $"{Consts.引数キー.長リードのパス} cannot be used together with {Consts.引数キー.リード1のパス}, {Consts.引数キー.リード2のパス} or {Consts.引数キー.シングルのパス}: long reads are assembled on their own (hybrid assembly is not supported yet)";
-            }
-
             if (p_引数.A_メモリ上限バイト数 is { } l_上限 && p_指定済み.Contains(Consts.引数キー.メモリ予算) && p_引数.A_メモリ予算バイト数 >= l_上限)
             {
                 return $"{Consts.引数キー.メモリ予算} must be smaller than {Consts.引数キー.メモリ上限}: the k-mer counting budget is part of the memory under the limit";

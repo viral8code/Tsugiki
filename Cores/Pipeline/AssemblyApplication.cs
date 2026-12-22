@@ -175,6 +175,11 @@ namespace Tsugiki.Cores.Pipeline
                 // 長いリードは de Bruijn グラフとは別の経路で組み立てる
                 Logger.V_出力_タイムスタンプ();
                 LongReadAssembler.V_組み立て(l_引数, l_一時ディレクトリ);
+                if (l_引数.A_Is一時ディレクトリ削除)
+                {
+                    V_削除_中間ファイル(l_一時ディレクトリ);
+                }
+
                 Logger.V_出力(メッセージID.開発中);
                 Logger.V_出力_タイムスタンプ();
                 return;

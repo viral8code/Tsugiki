@@ -44,6 +44,11 @@
         public 少数側の印? A_少数側 { get; init; }
 
         /// <summary>
+        /// 長いリードで株の違いが見つかった、配列の上の位置 (短いリードで直すときに、片方の株の塩基に寄せないために残す)
+        /// </summary>
+        public IReadOnlyList<int> A_株の違う位置群 { get; init; } = [];
+
+        /// <summary>
         /// 切ったまま残した泡の枝なら、その印 (そうでなければ null)
         /// </summary>
         public 変異の枝の印? A_変異の枝 { get; init; }
