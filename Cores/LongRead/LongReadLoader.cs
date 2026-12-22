@@ -52,6 +52,15 @@ namespace Tsugiki.Cores.LongRead
 
         #endregion
 
+        #region 内部変数
+
+        /// <summary>
+        /// 品質の文字ごとの誤り率 (超高深度では塩基が数十億になるので、塩基ごとにべき乗を計算しない)
+        /// </summary>
+        private static readonly double[] S_誤り率の表 = [.. Enumerable.Range(0, 256).Select(static x => Math.Pow(10D, -(x - C_Phredオフセット) / 10D))];
+
+        #endregion
+
         #region 公開メソッド
 
         /// <summary>
@@ -168,7 +177,7 @@ namespace Tsugiki.Cores.LongRead
             var l_合計 = 0D;
             foreach (var l_文字 in p_品質)
             {
-                l_合計 += Math.Pow(10D, -(l_文字 - C_Phredオフセット) / 10D);
+                l_合計 += S_誤り率の表[(byte)l_文字];
             }
 
             return p_品質.Length == 0 ? 0D : -10D * Math.Log10(l_合計 / p_品質.Length);
