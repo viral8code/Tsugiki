@@ -301,6 +301,22 @@ namespace Tsugiki.Cores.UnitigBuilding
                 l_unitig群 = UnitigBuilder.Get_unitig群(p_索引);
             }
 
+            // 少数派の株の k-mer が所々だけカットオフを越えてできた長い枝と小片は、本体を切ったり別の配列に見えたりするので控えへ移す (少数側は後で拾い直す)
+            if (p_Is多数側を通す)
+            {
+                var (l_枝, l_小片) = (0, 0);
+                using (new StageTimer("minor fragments"))
+                {
+                    (l_枝, l_小片) = MinorFragmentTrimmer.V_控えへ移す(l_unitig群, p_索引, p_深さ計);
+                }
+
+                if (l_枝 + l_小片 > 0)
+                {
+                    Logger.V_出力(メッセージID.少数派の断片を移した, l_枝, l_小片);
+                    l_unitig群 = UnitigBuilder.Get_unitig群(p_索引);
+                }
+            }
+
             Logger.V_出力(メッセージID.先端を刈った, l_刈った数, l_回数, l_見送った数);
             if (l_プライマーの枝の数 > 0)
             {
@@ -342,7 +358,10 @@ namespace Tsugiki.Cores.UnitigBuilding
                     }
                 }
 
-                p_変異.AddRange(MinorPathRescuer.Get_拾い直した変異(l_unitig群, p_索引, p_深さ計, l_残したkmer));
+                using (new StageTimer("rescue minors"))
+                {
+                    p_変異.AddRange(MinorPathRescuer.Get_拾い直した変異(l_unitig群, p_索引, p_深さ計, l_残したkmer));
+                }
             }
             return l_unitig群;
         }
@@ -870,7 +889,7 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <param name="p_枝">分岐点から外へ向かう枝</param>
         /// <param name="p_索引">信頼できる k-mer 集合</param>
         /// <returns>最も深い道、なければ null</returns>
-        private static string? Get_最も深い道(Dictionary<string, List<string>> p_始まり, string p_枝, TrustedKmerIndex p_索引)
+        internal static string? Get_最も深い道(Dictionary<string, List<string>> p_始まり, string p_枝, TrustedKmerIndex p_索引)
         {
             var l_k長 = p_索引.A_k長;
             string? l_最良 = null;
@@ -901,7 +920,7 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <param name="p_長さ">延ばしたい長さ</param>
         /// <param name="p_k長">k 長</param>
         /// <returns>延ばした道 (続きが分かれるか尽きれば、そこまで)</returns>
-        private static string Get_延ばした道(Dictionary<string, List<string>> p_始まり, string p_道, int p_長さ, int p_k長)
+        internal static string Get_延ばした道(Dictionary<string, List<string>> p_始まり, string p_道, int p_長さ, int p_k長)
         {
             var l_道 = p_道;
             for (var l_回 = 0; l_道.Length < p_長さ && l_回 < p_長さ; l_回++)
