@@ -171,7 +171,11 @@ namespace Tsugiki.Cores.LongRead
                 }
             }
 
-            return Get_印を付けた配列群(l_結果);
+            // 鎖で割れた塩基は、配列の切り方や形、次の種の選び方が変わらないよう、すべて組み上げた後に直す (長さは変わらない)。
+            // 混入を疑う浅い配列は、割れが多くても正しく直せたか確かめられていないので、直さない
+            var l_印を付けた = Get_印を付けた配列群(l_結果);
+            return [.. l_印を付けた.Select(x => x.A_混入!.A_Is混入の疑い ? x
+                : x with { A_配列 = LongSequence.Get_文字列(Get_鎖の割れを直した配列(p_集まり, LongSequence.Get_符号列(x.A_配列), x.A_形 == 配列の形.環状)) })];
         }
 
         #endregion
@@ -499,14 +503,31 @@ namespace Tsugiki.Cores.LongRead
                 }
             }
 
-            // 最後に、鎖で割れた塩基を直し (長さは変わらないので並びはそのまま使える)、同じ塩基の長い連続の長さを鎖ごとに数え直す
+            // 最後に、同じ塩基の長い連続の長さを鎖ごとに数え直す
             var l_当たり = p_集まり.Get_当たり群(l_配列).SelectMany(Get_主な当たり).ToList();
-            var l_並び群 = Get_並び群(p_集まり, l_配列, l_当たり);
-            var (l_塩基を直した, l_塩基の数) = ConsensusPolisher.Get_鎖で割れた塩基を直した配列(l_配列, l_並び群);
-            Logger.V_出力_そのまま(FormattableString.Invariant($"[Debug] 鎖で割れた塩基を {l_塩基の数:N0} か所直した"));
-            var (l_直した, l_直した数) = ConsensusPolisher.Get_連続を直した配列(l_塩基を直した, l_並び群);
+            var (l_直した, l_直した数) = ConsensusPolisher.Get_連続を直した配列(l_配列, Get_並び群(p_集まり, l_配列, l_当たり));
             Logger.V_出力_そのまま(FormattableString.Invariant($"[Debug] 同じ塩基の連続の長さを {l_直した数:N0} か所直した"));
             return l_直した;
+        }
+
+        /// <summary>
+        /// リードを並べ直して、両鎖の割れた塩基を直す (環は先頭を末尾に足して、継ぎ目も内側にする)
+        /// </summary>
+        /// <param name="p_集まり">リード</param>
+        /// <param name="p_配列">組み上げた配列</param>
+        /// <param name="p_Is環">環か</param>
+        /// <returns>直した配列</returns>
+        private static byte[] Get_鎖の割れを直した配列(LongReadSet p_集まり, byte[] p_配列, bool p_Is環)
+        {
+            var l_対象 = Get_当てる対象(p_配列, p_Is環);
+            var l_当たり = p_集まり.Get_当たり群(l_対象).SelectMany(Get_主な当たり).ToList();
+            var (l_直した, l_数) = ConsensusPolisher.Get_鎖で割れた塩基を直した配列(l_対象, Get_並び群(p_集まり, l_対象, l_当たり));
+            Logger.V_出力_そのまま(FormattableString.Invariant($"[Debug] 鎖で割れた塩基を {l_数:N0} か所直した"));
+
+            // 環の先頭の近くは、継ぎ目を跨ぐリードが並ぶ足した側の塩基を使う
+            var l_足した長さ = l_対象.Length - p_配列.Length;
+            l_直した.AsSpan(p_配列.Length, l_足した長さ / 2).CopyTo(l_直した);
+            return l_直した[..p_配列.Length];
         }
 
         /// <summary>
