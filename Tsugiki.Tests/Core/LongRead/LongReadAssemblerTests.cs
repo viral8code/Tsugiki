@@ -171,6 +171,54 @@ namespace Tsugiki.Tests.Core.LongRead
             Assert.Equal("TGCAT" + p_期待 + "GATCG", LongSequence.Get_文字列(l_直した));
         }
 
+        // 順鎖と逆鎖それぞれの、足した方を読むリードと今の配列どおりに読むリードの本数
+        [Theory]
+        // 両鎖の多数が 1 単位多い: 足す
+        [InlineData(8, 2, 6, 4, true)]
+        // 片方の鎖は少数でも、両鎖を合わせて半分以上: 足す
+        [InlineData(9, 1, 2, 8, true)]
+        // 片方の鎖は多数でも、両鎖を合わせると半分に満たない: 足さない
+        [InlineData(7, 3, 2, 8, false)]
+        // 片方の鎖にしか出ない: 足さない
+        [InlineData(9, 1, 0, 10, false)]
+        // どちらの鎖も半分に満たない: 足さない
+        [InlineData(4, 6, 4, 6, false)]
+        public void 両鎖が支持する欠けた反復の単位を足す(int p_順の足し, int p_順の今, int p_逆の足し, int p_逆の今, bool p_Is足す)
+        {
+            const string C_左 = "GCATGGCCTAGCTAG";
+            const string C_右 = "GACCTAGGATCCGTA";
+            var l_配列 = LongSequence.Get_符号列(C_左 + "TCTCTC" + C_右);
+            var l_長い配列 = LongSequence.Get_符号列(C_左 + "TCTCTCTC" + C_右);
+            var l_位置 = C_左.Length + 5;
+            List<(byte[] A_リード, BaseAlignment A_並び, bool A_Is逆)> l_並び群 = [];
+            foreach (var (l_足し, l_今, l_Is逆) in new[] { (p_順の足し, p_順の今, false), (p_逆の足し, p_逆の今, true) })
+            {
+                for (var l_番 = 0; l_番 < l_足し; l_番++)
+                {
+                    // 足した 2 塩基は、直前の列の挿入として並ぶ
+                    l_並び群.Add((l_長い配列, new BaseAlignment(0, [.. Enumerable.Range(0, l_配列.Length + 1).Select(x => x <= l_位置 ? x : x + 2)]), l_Is逆));
+                }
+
+                for (var l_番 = 0; l_番 < l_今; l_番++)
+                {
+                    l_並び群.Add((l_配列, new BaseAlignment(0, [.. Enumerable.Range(0, l_配列.Length + 1)]), l_Is逆));
+                }
+            }
+
+            var l_欠け = ConsensusPolisher.Get_欠けた塩基(l_配列, l_並び群, 0, l_配列.Length);
+
+            if (p_Is足す)
+            {
+                var (l_足す位置, l_塩基) = Assert.Single(l_欠け);
+                Assert.Equal(l_位置, l_足す位置);
+                Assert.Equal("TC", LongSequence.Get_文字列(l_塩基));
+            }
+            else
+            {
+                Assert.Empty(l_欠け);
+            }
+        }
+
         #endregion
 
         #region 内部メソッド

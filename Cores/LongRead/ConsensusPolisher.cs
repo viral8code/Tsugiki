@@ -70,6 +70,41 @@
         private const double C_反対の鎖の割合の下限 = 0.1D;
 
         /// <summary>
+        /// 欠けた塩基の候補にする挿入の長さの上限
+        /// </summary>
+        private const int C_挿入の長さの上限 = 6;
+
+        /// <summary>
+        /// 欠けた塩基の候補にするのに要る、同じ挿入を持つリードの数
+        /// </summary>
+        private const int C_挿入のリードの下限 = 3;
+
+        /// <summary>
+        /// 欠けた塩基の候補にするのに要る、列の深さに対する同じ挿入を持つリードの割合
+        /// </summary>
+        private const double C_挿入の割合の下限 = 0.08D;
+
+        /// <summary>
+        /// 欠けた塩基を確かめる窓の、反復の外に含める塩基の数
+        /// </summary>
+        private const int C_窓の脇 = 3;
+
+        /// <summary>
+        /// 欠けた塩基を確かめる窓の長さの上限
+        /// </summary>
+        private const int C_窓の上限 = 100;
+
+        /// <summary>
+        /// 塩基を足すのに要る、両鎖それぞれの、足した窓と一致するリードの割合 (足す前と足した後のどちらかに一致するリードの中で)
+        /// </summary>
+        private const double C_足す両鎖の割合の下限 = 0.1D;
+
+        /// <summary>
+        /// 塩基を足すのに要る、両鎖を合わせた割合
+        /// </summary>
+        private const double C_足す全体の割合の下限 = 0.5D;
+
+        /// <summary>
         /// 列に並ぶ値の種類 (4 塩基と欠失)
         /// </summary>
         private const int C_列の種類 = 5;
@@ -312,9 +347,165 @@
             return (l_結果, l_直した数);
         }
 
+        /// <summary>
+        /// 欠けた塩基を足す位置と塩基を返す (配列は変えない)
+        /// </summary>
+        /// <remarks>
+        /// Nanopore は同じ塩基の連続や短い反復の単位を読み落としやすく、区間の多数決でも、反復の中の区切りの左右に票が割れると単位が欠ける。
+        /// 一部のリードにある短い挿入を候補にし、反復をまたぐ窓の部分列が、足す前と足した後のどちらに一致するかを鎖ごとに数える。
+        /// 両鎖を合わせて半分以上が足した後を読み、どちらの鎖にも 1 割以上出るものを足す。
+        /// 片方の鎖だけに出るものは読み誤りのことがあるので足さない。塩基を減らすことはしない。
+        /// </remarks>
+        /// <param name="p_配列">磨いた配列</param>
+        /// <param name="p_並び群">当たりの向きに揃えたリードと、その並びと向き (p_配列 に並べ直したもの)</param>
+        /// <param name="p_から">調べる位置の始まり</param>
+        /// <param name="p_まで">調べる位置の終わり (含まない)</param>
+        /// <returns>位置の順の、直後に足す位置と塩基</returns>
+        public static List<(int A_位置, byte[] A_塩基)> Get_欠けた塩基(byte[] p_配列, IReadOnlyList<(byte[] A_リード, BaseAlignment A_並び, bool A_Is逆)> p_並び群, int p_から, int p_まで)
+        {
+            var l_深さ = new int[p_配列.Length];
+            var l_挿入 = new Dictionary<string, int>?[p_配列.Length];
+            foreach (var (l_リード, l_並び, _) in p_並び群)
+            {
+                for (var l_列 = 0; l_列 + 1 < l_並び.A_位置群.Length; l_列++)
+                {
+                    var l_位置 = l_並び.A_対象開始 + l_列;
+                    var l_始まり = l_並び.A_位置群[l_列];
+                    var l_長さ = l_並び.A_位置群[l_列 + 1] - l_始まり - 1;
+                    l_深さ[l_位置]++;
+                    if (l_長さ >= 1 && l_長さ <= C_挿入の長さの上限)
+                    {
+                        var l_部分 = LongSequence.Get_文字列(l_リード.AsSpan(l_始まり + 1, l_長さ));
+                        var l_数 = l_挿入[l_位置] ??= new(StringComparer.Ordinal);
+                        l_数[l_部分] = l_数.GetValueOrDefault(l_部分) + 1;
+                    }
+                }
+            }
+
+            var l_順 = p_並び群.OrderBy(static x => x.A_並び.A_対象開始).ToList();
+            List<(byte[] A_リード, BaseAlignment A_並び, bool A_Is逆)> l_有効 = [];
+            var l_次 = 0;
+            var l_配列 = LongSequence.Get_文字列(p_配列);
+            HashSet<(int, int, string)> l_調べた = [];
+            List<(int A_位置, byte[] A_塩基, int A_から, int A_まで, double A_割合)> l_候補 = [];
+            for (var l_位置 = p_から; l_位置 < p_まで; l_位置++)
+            {
+                if (l_挿入[l_位置] is not { } l_数)
+                {
+                    continue;
+                }
+
+                foreach (var (l_足す, l_本数) in l_数.OrderByDescending(static x => x.Value).ThenBy(static x => x.Key, StringComparer.Ordinal))
+                {
+                    if (l_本数 < C_挿入のリードの下限 || l_本数 < C_挿入の割合の下限 * l_深さ[l_位置])
+                    {
+                        continue;
+                    }
+
+                    var (l_a, l_b) = Get_窓(l_配列, l_位置, l_足す);
+                    if (l_a < 0 || l_b > l_配列.Length || l_b - l_a > C_窓の上限)
+                    {
+                        continue;
+                    }
+
+                    var l_前 = l_配列[l_a..l_b];
+                    var l_後 = string.Concat(l_配列.AsSpan(l_a, l_位置 + 1 - l_a), l_足す, l_配列.AsSpan(l_位置 + 1, l_b - l_位置 - 1));
+                    if (!l_調べた.Add((l_a, l_b, l_後)))
+                    {
+                        continue;
+                    }
+
+                    while (l_次 < l_順.Count && l_順[l_次].A_並び.A_対象開始 <= l_a)
+                    {
+                        l_有効.Add(l_順[l_次++]);
+                    }
+
+                    // 窓の始まりは位置の順に並ばないので、ここでは今の位置より手前で終わったリードだけを除く
+                    _ = l_有効.RemoveAll(x => x.A_並び.A_対象終了 <= l_位置 - C_窓の上限);
+                    Span<int> l_通し = [0, 0];
+                    Span<int> l_前の数 = [0, 0];
+                    Span<int> l_後の数 = [0, 0];
+                    foreach (var (l_リード, l_並び, l_Is逆) in l_有効)
+                    {
+                        if (l_並び.A_対象開始 > l_a || l_並び.A_対象終了 < l_b)
+                        {
+                            continue;
+                        }
+
+                        var l_始まり = l_並び.A_位置群[l_a - l_並び.A_対象開始];
+                        var l_終わり = l_並び.A_位置群[l_b - l_並び.A_対象開始];
+                        var l_部分 = LongSequence.Get_文字列(l_リード.AsSpan(l_始まり, l_終わり - l_始まり));
+                        var l_鎖 = l_Is逆 ? 1 : 0;
+                        l_通し[l_鎖]++;
+                        if (string.Equals(l_部分, l_前, StringComparison.Ordinal))
+                        {
+                            l_前の数[l_鎖]++;
+                        }
+                        else if (string.Equals(l_部分, l_後, StringComparison.Ordinal))
+                        {
+                            l_後の数[l_鎖]++;
+                        }
+                    }
+
+                    if (l_通し[0] < C_鎖ごとのリードの下限 || l_通し[1] < C_鎖ごとのリードの下限
+                        || l_前の数[0] + l_後の数[0] == 0 || l_前の数[1] + l_後の数[1] == 0)
+                    {
+                        continue;
+                    }
+
+                    var l_順の割合 = (double)l_後の数[0] / (l_前の数[0] + l_後の数[0]);
+                    var l_逆の割合 = (double)l_後の数[1] / (l_前の数[1] + l_後の数[1]);
+                    var l_全体の割合 = (double)(l_後の数[0] + l_後の数[1]) / (l_前の数[0] + l_後の数[0] + l_前の数[1] + l_後の数[1]);
+                    if (Math.Min(l_順の割合, l_逆の割合) >= C_足す両鎖の割合の下限 && l_全体の割合 >= C_足す全体の割合の下限)
+                    {
+                        l_候補.Add((l_位置, LongSequence.Get_符号列(l_足す), l_a, l_b, l_全体の割合));
+                    }
+                }
+            }
+
+            // 窓の重なる候補は同じ所の別の直し方のことがあるので、足した後を読むリードの割合の高い方だけを取る
+            List<(int A_位置, byte[] A_塩基, int A_から, int A_まで, double A_割合)> l_取る = [];
+            foreach (var l_一つ in l_候補.OrderByDescending(static x => x.A_割合).ThenBy(static x => x.A_位置))
+            {
+                if (l_取る.All(x => l_一つ.A_まで <= x.A_から || x.A_まで <= l_一つ.A_から))
+                {
+                    l_取る.Add(l_一つ);
+                }
+            }
+
+            return [.. l_取る.OrderBy(static x => x.A_位置).Select(static x => (x.A_位置, x.A_塩基))];
+        }
+
         #endregion
 
         #region 内部メソッド
+
+        /// <summary>
+        /// 挿入を確かめる窓 (挿入を足すと反復になる範囲と、その両側の数塩基)
+        /// </summary>
+        /// <param name="p_配列">配列</param>
+        /// <param name="p_位置">この直後に足す</param>
+        /// <param name="p_足す">足す塩基</param>
+        /// <returns>足す前の配列の上の区間 [a, b)</returns>
+        private static (int A_a, int A_b) Get_窓(string p_配列, int p_位置, string p_足す)
+        {
+            var l_単位 = p_足す.Length;
+            var l_始点 = Math.Max(0, p_位置 + 1 - C_窓の上限);
+            var l_後 = string.Concat(p_配列.AsSpan(l_始点, p_位置 + 1 - l_始点), p_足す, p_配列.AsSpan(p_位置 + 1, Math.Min(C_窓の上限, p_配列.Length - p_位置 - 1)));
+            var l_左 = p_位置 + 1 - l_始点;
+            while (l_左 > 0 && l_後[l_左 - 1] == l_後[l_左 - 1 + l_単位])
+            {
+                l_左--;
+            }
+
+            var l_右 = p_位置 + 1 - l_始点 + l_単位;
+            while (l_右 < l_後.Length && l_後[l_右] == l_後[l_右 - l_単位])
+            {
+                l_右++;
+            }
+
+            return (l_始点 + l_左 - C_窓の脇, l_始点 + l_右 - l_単位 + C_窓の脇);
+        }
 
         /// <summary>
         /// 2 つの塩基が A と G、または C と T の組か (符号は A=0、C=1、G=2、T=3)

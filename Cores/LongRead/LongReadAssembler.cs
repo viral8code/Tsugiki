@@ -171,11 +171,10 @@ namespace Tsugiki.Cores.LongRead
                 }
             }
 
-            // 鎖で割れた塩基は、配列の切り方や形、次の種の選び方が変わらないよう、すべて組み上げた後に直す (長さは変わらない)。
+            // 鎖で割れた塩基と欠けた塩基は、配列の切り方や形、次の種の選び方が変わらないよう、すべて組み上げた後に直す。
             // 混入を疑う浅い配列は、割れが多くても正しく直せたか確かめられていないので、直さない
             var l_印を付けた = Get_印を付けた配列群(l_結果);
-            return [.. l_印を付けた.Select(x => x.A_混入!.A_Is混入の疑い ? x
-                : x with { A_配列 = LongSequence.Get_文字列(Get_鎖の割れを直した配列(p_集まり, LongSequence.Get_符号列(x.A_配列), x.A_形 == 配列の形.環状)) })];
+            return [.. l_印を付けた.Select(x => x.A_混入!.A_Is混入の疑い ? x : Get_塩基を直した配列(p_集まり, x))];
         }
 
         #endregion
@@ -511,23 +510,42 @@ namespace Tsugiki.Cores.LongRead
         }
 
         /// <summary>
-        /// リードを並べ直して、両鎖の割れた塩基を直す (環は先頭を末尾に足して、継ぎ目も内側にする)
+        /// リードを並べ直して、両鎖の割れた塩基と欠けた塩基を直す (環は先頭を末尾に足して、継ぎ目も内側にする)
         /// </summary>
         /// <param name="p_集まり">リード</param>
         /// <param name="p_配列">組み上げた配列</param>
-        /// <param name="p_Is環">環か</param>
-        /// <returns>直した配列</returns>
-        private static byte[] Get_鎖の割れを直した配列(LongReadSet p_集まり, byte[] p_配列, bool p_Is環)
+        /// <returns>直した配列 (末端反復があれば長さを数え直す)</returns>
+        private static 形を決めた配列 Get_塩基を直した配列(LongReadSet p_集まり, 形を決めた配列 p_配列)
         {
-            var l_対象 = Get_当てる対象(p_配列, p_Is環);
+            var l_元 = LongSequence.Get_符号列(p_配列.A_配列);
+            var l_長さ = l_元.Length;
+            var l_対象 = Get_当てる対象(l_元, p_配列.A_形 == 配列の形.環状);
             var l_当たり = p_集まり.Get_当たり群(l_対象).SelectMany(Get_主な当たり).ToList();
-            var (l_直した, l_数) = ConsensusPolisher.Get_鎖で割れた塩基を直した配列(l_対象, Get_並び群(p_集まり, l_対象, l_当たり));
+            var l_並び群 = Get_並び群(p_集まり, l_対象, l_当たり);
+            var (l_直した, l_数) = ConsensusPolisher.Get_鎖で割れた塩基を直した配列(l_対象, l_並び群);
             Logger.V_出力_そのまま(FormattableString.Invariant($"[Debug] 鎖で割れた塩基を {l_数:N0} か所直した"));
 
+            // 環は、継ぎ目を跨ぐリードが並ぶよう、足した側の半分までを先頭の近くの代わりに調べる
+            var l_半分 = (l_対象.Length - l_長さ) / 2;
+            var l_欠け = ConsensusPolisher.Get_欠けた塩基(l_直した, l_並び群, l_半分, l_長さ + l_半分);
+            Logger.V_出力_そのまま(FormattableString.Invariant($"[Debug] 欠けた塩基を {l_欠け.Count:N0} か所に足した"));
+
             // 環の先頭の近くは、継ぎ目を跨ぐリードが並ぶ足した側の塩基を使う
-            var l_足した長さ = l_対象.Length - p_配列.Length;
-            l_直した.AsSpan(p_配列.Length, l_足した長さ / 2).CopyTo(l_直した);
-            return l_直した[..p_配列.Length];
+            l_直した.AsSpan(l_長さ, l_半分).CopyTo(l_直した);
+            List<byte> l_結果 = new(l_長さ + 1024);
+            var l_次 = 0;
+            foreach (var (l_位置, l_塩基) in l_欠け.Select(x => (A_位置: x.A_位置 % l_長さ, x.A_塩基)).OrderBy(static x => x.A_位置))
+            {
+                l_結果.AddRange(l_直した.AsSpan(l_次, l_位置 + 1 - l_次));
+                l_結果.AddRange(l_塩基);
+                l_次 = l_位置 + 1;
+            }
+
+            l_結果.AddRange(l_直した.AsSpan(l_次, l_長さ - l_次));
+            var l_文字列 = LongSequence.Get_文字列([.. l_結果]);
+            return p_配列.A_形 == 配列の形.末端反復 && Get_両端の反復長(l_文字列) is > 0 and var l_反復長
+                ? p_配列 with { A_配列 = l_文字列, A_末端反復長 = l_反復長 }
+                : p_配列 with { A_配列 = l_文字列 };
         }
 
         /// <summary>
