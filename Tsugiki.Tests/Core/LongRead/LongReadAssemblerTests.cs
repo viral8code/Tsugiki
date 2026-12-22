@@ -182,6 +182,35 @@ namespace Tsugiki.Tests.Core.LongRead
             Assert.Equal(1, l_本体.A_少数側の数);
         }
 
+        [Fact]
+        public void 似た区間を持つ浅い別の種の配列は深い種の塩基に書き換えない()
+        {
+            var l_種A = Get_乱数の配列(C_ゲノムの長さ, 21);
+            var l_塩基群 = l_種A[4000..7000].ToCharArray();
+            for (var l_位置 = 30; l_位置 < l_塩基群.Length; l_位置 += 40)
+            {
+                l_塩基群[l_位置] = "ACGT"[("ACGT".IndexOf(l_塩基群[l_位置]) + 1) % 4];
+            }
+
+            var l_種B = Get_乱数の配列(4500, 22) + new string(l_塩基群) + Get_乱数の配列(4500, 24);
+            var l_乱数 = new Random(23);
+            List<byte[]> l_リード群 = [];
+            foreach (var (l_ゲノム, l_本数) in new[] { (l_種A, 300), (l_種B, 90) })
+            {
+                for (var l_番 = 0; l_番 < l_本数; l_番++)
+                {
+                    var l_片 = (l_ゲノム + l_ゲノム).Substring(l_乱数.Next(l_ゲノム.Length), l_乱数.Next(2000, 6000));
+                    l_リード群.Add(Get_リード(l_乱数.Next(2) == 0 ? l_片 : Get_逆相補(l_片), l_乱数));
+                }
+            }
+
+            var l_結果 = LongReadAssembler.Get_配列群(new LongReadSet(l_リード群, 2));
+
+            Assert.Equal(2, l_結果.Count);
+            Assert.True(Is回転で一致(l_種A, l_結果[0].A_配列));
+            Assert.True(Is回転で一致(l_種B, l_結果[1].A_配列));
+        }
+
         // 列の塩基を、順鎖と逆鎖それぞれ「塩基と本数」で指定する
         [Theory]
         // 順鎖の多数が G を A と読み、逆鎖は G: G にする

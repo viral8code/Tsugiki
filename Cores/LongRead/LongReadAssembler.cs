@@ -179,6 +179,7 @@ namespace Tsugiki.Cores.LongRead
                 l_結果 = Get_組み上げた配列群(l_使う集まり);
             }
 
+            l_結果 = Get_磨き直した配列群(l_使う集まり, l_結果);
             return l_外した群.Count == 0 ? l_結果 : Get_少数側を足した配列群(p_集まり, l_番号群, l_外した群, l_結果);
         }
 
@@ -256,6 +257,79 @@ namespace Tsugiki.Cores.LongRead
             // 混入を疑う浅い配列は、割れが多くても正しく直せたか確かめられていないので、直さない
             var l_印を付けた = Get_印を付けた配列群(l_結果);
             return [.. l_印を付けた.Select(x => x.A_混入!.A_Is混入の疑い ? x : Get_塩基を直した配列(p_集まり, x))];
+        }
+
+        /// <summary>
+        /// リードの同じ部分を、いちばんよく当たる配列だけに割り当てる (継ぎ目を跨ぐリードは両方の配列に入る)
+        /// </summary>
+        /// <param name="p_集まり">リード</param>
+        /// <param name="p_配列群">組み上げた配列</param>
+        /// <returns>配列ごとの当てる対象と、割り当てた当たり</returns>
+        internal static (byte[][] A_対象群, List<ReadMapping>[] A_当たり群) Get_割り当てた当たり群(LongReadSet p_集まり, IReadOnlyList<形を決めた配列> p_配列群)
+        {
+            var l_対象群 = new byte[p_配列群.Count][];
+            var l_当たり群 = new List<ReadMapping>[p_配列群.Count][];
+            for (var l_番号 = 0; l_番号 < p_配列群.Count; l_番号++)
+            {
+                l_対象群[l_番号] = Get_当てる対象(LongSequence.Get_符号列(p_配列群[l_番号].A_配列), p_配列群[l_番号].A_形 == 配列の形.環状);
+                l_当たり群[l_番号] = p_集まり.Get_当たり群(l_対象群[l_番号]);
+            }
+
+            var l_使う = Enumerable.Range(0, p_配列群.Count).Select(static _ => new List<ReadMapping>()).ToArray();
+            for (var l_リード = 0; l_リード < p_集まり.A_リード群.Count; l_リード++)
+            {
+                List<(int A_配列, ReadMapping A_当たり)> l_候補 = [];
+                for (var l_番号 = 0; l_番号 < p_配列群.Count; l_番号++)
+                {
+                    l_候補.AddRange(l_当たり群[l_番号][l_リード].Select(x => (l_番号, x)));
+                }
+
+                List<ReadMapping> l_取った = [];
+                foreach (var (l_番号, l_当たり) in l_候補.OrderByDescending(static x => x.A_当たり.A_得点).ThenBy(static x => x.A_配列))
+                {
+                    if (Is重ならない(l_当たり, l_取った))
+                    {
+                        l_取った.Add(l_当たり);
+                        l_使う[l_番号].Add(l_当たり);
+                    }
+                }
+            }
+
+            return (l_対象群, l_使う);
+        }
+
+        /// <summary>
+        /// 当たるリードの半分より多くがほかの配列によく当たる配列は、それを除いて磨き直す
+        /// </summary>
+        /// <remarks>
+        /// 似た区間を持つ別の種が混ざると、深い方の種のリードが浅い方の配列の塩基を書き換えるため。
+        /// 株を分けた後に行う (株の混ざった途中の配列どうしでリードを取り合うと、分け方が変わる)。
+        /// </remarks>
+        /// <param name="p_集まり">組み上げに使ったリード</param>
+        /// <param name="p_配列群">組み上げた配列</param>
+        /// <returns>磨き直した配列 (混入を疑う配列はそのまま)</returns>
+        private static List<形を決めた配列> Get_磨き直した配列群(LongReadSet p_集まり, List<形を決めた配列> p_配列群)
+        {
+            var (l_対象群, l_当たり群) = Get_割り当てた当たり群(p_集まり, p_配列群);
+            return [.. p_配列群.Select((x, i) =>
+            {
+                if (x.A_混入 is { A_Is混入の疑い: true })
+                {
+                    return x;
+                }
+
+                var l_使う = l_当たり群[i].Select(static y => y.A_リード).Distinct().Order().ToArray();
+                var l_除く数 = p_集まり.Get_当たり群(l_対象群[i]).Count(static y => y.Count > 0) - l_使う.Length;
+                if (l_除く数 <= l_使う.Length)
+                {
+                    return x;
+                }
+
+                Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] 配列 {i + 1}: ほかの配列によく当たるリード {l_除く数:N0} 本を除いて磨き直す (残り {l_使う.Length:N0} 本)"));
+                var l_一部 = p_集まり.Get_一部(l_使う);
+                var l_磨いた = Get_磨いた配列(l_一部, LongSequence.Get_符号列(x.A_配列), x.A_形 == 配列の形.環状, p_Is端を足す: false);
+                return Get_塩基を直した配列(l_一部, x with { A_配列 = LongSequence.Get_文字列(l_磨いた) });
+            })];
         }
 
         /// <summary>

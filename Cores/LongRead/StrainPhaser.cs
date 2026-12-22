@@ -87,33 +87,7 @@ namespace Tsugiki.Cores.LongRead
         /// <returns>ブロック (配列の順、位置の順)</returns>
         public static List<違いのブロック> Get_ブロック群(LongReadSet p_集まり, IReadOnlyList<形を決めた配列> p_配列群)
         {
-            var l_対象群 = new byte[p_配列群.Count][];
-            var l_当たり群 = new List<ReadMapping>[p_配列群.Count][];
-            for (var l_番号 = 0; l_番号 < p_配列群.Count; l_番号++)
-            {
-                l_対象群[l_番号] = LongReadAssembler.Get_当てる対象(LongSequence.Get_符号列(p_配列群[l_番号].A_配列), p_配列群[l_番号].A_形 == 配列の形.環状);
-                l_当たり群[l_番号] = p_集まり.Get_当たり群(l_対象群[l_番号]);
-            }
-
-            var l_使う = Enumerable.Range(0, p_配列群.Count).Select(static _ => new List<ReadMapping>()).ToArray();
-            for (var l_リード = 0; l_リード < p_集まり.A_リード群.Count; l_リード++)
-            {
-                List<(int A_配列, ReadMapping A_当たり)> l_候補 = [];
-                for (var l_番号 = 0; l_番号 < p_配列群.Count; l_番号++)
-                {
-                    l_候補.AddRange(l_当たり群[l_番号][l_リード].Select(x => (l_番号, x)));
-                }
-
-                List<ReadMapping> l_取った = [];
-                foreach (var (l_番号, l_当たり) in l_候補.OrderByDescending(static x => x.A_当たり.A_得点).ThenBy(static x => x.A_配列))
-                {
-                    if (LongReadAssembler.Is重ならない(l_当たり, l_取った))
-                    {
-                        l_取った.Add(l_当たり);
-                        l_使う[l_番号].Add(l_当たり);
-                    }
-                }
-            }
+            var (l_対象群, l_使う) = LongReadAssembler.Get_割り当てた当たり群(p_集まり, p_配列群);
 
             List<違いのブロック> l_結果 = [];
             for (var l_番号 = 0; l_番号 < p_配列群.Count; l_番号++)
