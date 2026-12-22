@@ -51,6 +51,9 @@ namespace Tsugiki.IO
                         case Consts.引数キー.シングルのパス:
                             l_引数.A_シングルのパス = p_引数列[l_位置++];
                             break;
+                        case Consts.引数キー.長リードのパス:
+                            l_引数.A_長リードのパス = p_引数列[l_位置++];
+                            break;
                         case Consts.引数キー.k長:
                             l_引数.Set_指定k長(int.Parse(p_引数列[l_位置++]));
                             break;
@@ -127,7 +130,7 @@ namespace Tsugiki.IO
                 l_引数.A_逆リードのパス = string.Empty;
             }
 
-            if (l_引数.A_ライブラリ数 == 0)
+            if (l_引数.A_ライブラリ数 == 0 && l_引数.A_長リードのパス.Length == 0)
             {
                 Logger.V_出力_エラー(Logger.Get_メソッド名(), new ArgumentException(C_リードパス未指定メッセージ));
                 throw new ArgumentException(C_リードパス未指定メッセージ);
@@ -166,6 +169,11 @@ namespace Tsugiki.IO
             if (p_指定済み.Contains(Consts.引数キー.オンメモリ) && p_指定済み.Contains(Consts.引数キー.メモリ予算))
             {
                 return $"{Consts.引数キー.オンメモリ} and {Consts.引数キー.メモリ予算} cannot be used together: {Consts.引数キー.オンメモリ} keeps every k-mer counting run in memory, so the budget would only set the size of each counting pass and would not cap total memory";
+            }
+
+            if (p_指定済み.Contains(Consts.引数キー.長リードのパス) && p_指定済み.Overlaps([Consts.引数キー.リード1のパス, Consts.引数キー.リード2のパス, Consts.引数キー.シングルのパス]))
+            {
+                return $"{Consts.引数キー.長リードのパス} cannot be used together with {Consts.引数キー.リード1のパス}, {Consts.引数キー.リード2のパス} or {Consts.引数キー.シングルのパス}: long reads are assembled on their own (hybrid assembly is not supported yet)";
             }
 
             if (p_引数.A_メモリ上限バイト数 is { } l_上限 && p_指定済み.Contains(Consts.引数キー.メモリ予算) && p_引数.A_メモリ予算バイト数 >= l_上限)

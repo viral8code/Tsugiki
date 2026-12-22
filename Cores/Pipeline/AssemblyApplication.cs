@@ -1,5 +1,6 @@
 ﻿using System.Text;
 using Tsugiki.Commons;
+using Tsugiki.Cores.LongRead;
 using Tsugiki.Cores.Preprocessing;
 using Tsugiki.Cores.UnitigBuilding;
 using Tsugiki.IO;
@@ -169,6 +170,16 @@ namespace Tsugiki.Cores.Pipeline
             }
 
             var l_一時ディレクトリ = V_作成_一時ディレクトリ(l_引数);
+            if (l_引数.A_長リードのパス.Length > 0)
+            {
+                // 長いリードは de Bruijn グラフとは別の経路で組み立てる
+                Logger.V_出力_タイムスタンプ();
+                LongReadAssembler.V_組み立て(l_引数, l_一時ディレクトリ);
+                Logger.V_出力(メッセージID.開発中);
+                Logger.V_出力_タイムスタンプ();
+                return;
+            }
+
             // アダプターを切ったら、リード長と k も切ったリードで決める (切らないライブラリはファイルが同じなので、結果も同じ)
             AdapterTrimmer.V_切る(l_引数, l_一時ディレクトリ);
             var l_リード長 = ReadLengthSniffer.Get_梯子上限のリード長(l_引数.A_ライブラリ群, out var l_リード長分布);
@@ -213,7 +224,7 @@ namespace Tsugiki.Cores.Pipeline
         {
             var l_一時ディレクトリ = Path.Combine(Environment.CurrentDirectory, p_引数.A_一時ディレクトリ);
             var l_絶対作業パス = Path.GetFullPath(l_一時ディレクトリ).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-            foreach (var l_入力 in p_引数.A_ライブラリ群.SelectMany(x => new[] { x.A_順リード, x.A_逆リード }))
+            foreach (var l_入力 in p_引数.A_ライブラリ群.SelectMany(x => new[] { x.A_順リード, x.A_逆リード }).Append(p_引数.A_長リードのパス))
             {
                 if (!string.IsNullOrWhiteSpace(l_入力) && Path.GetFullPath(l_入力).StartsWith(l_絶対作業パス, StringComparison.OrdinalIgnoreCase))
                 {

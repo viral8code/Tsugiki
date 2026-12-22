@@ -134,6 +134,11 @@
             public const string リード2のパス = "-2";
 
             /// <summary>
+            /// Nanopore の長いリードのパス (これを指定すると長いリードだけで組み立てる)
+            /// </summary>
+            public const string 長リードのパス = "-ont";
+
+            /// <summary>
             /// シングルエンドリードのパス
             /// </summary>
             public const string シングルのパス = "-s";

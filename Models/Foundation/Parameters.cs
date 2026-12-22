@@ -99,6 +99,11 @@ namespace Tsugiki.Models.Foundation
         private List<string> _逆リードのパス群 = [];
 
         /// <summary>
+        /// 長いリードのパス
+        /// </summary>
+        private string _長リードのパス = string.Empty;
+
+        /// <summary>
         /// シングルエンドのパスの一覧
         /// </summary>
         private List<string> _シングルのパス群 = [];
@@ -182,6 +187,15 @@ namespace Tsugiki.Models.Foundation
 
                 this._逆リードのパス群 = l_群;
             }
+        }
+
+        /// <summary>
+        /// Nanopore の長いリードのパス (指定がなければ空)
+        /// </summary>
+        public string A_長リードのパス
+        {
+            get => this._長リードのパス;
+            set => this._長リードのパス = File.Exists(value) ? value : throw new ArgumentException($"Long read's path {value} is not found");
         }
 
         /// <summary>

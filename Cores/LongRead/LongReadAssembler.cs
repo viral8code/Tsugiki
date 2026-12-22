@@ -1,0 +1,680 @@
+﻿using Tsugiki.Commons;
+using Tsugiki.Cores.Pipeline;
+using Tsugiki.Cores.UnitigBuilding;
+using Tsugiki.IO;
+using Tsugiki.Models.Foundation;
+using Tsugiki.Models.UnitigBuilding;
+using Tsugiki.Utilities;
+
+namespace Tsugiki.Cores.LongRead
+{
+    /// <summary>
+    /// Nanopore の長いリードだけで組み立てる経路 (短いリードの de Bruijn グラフとは別)
+    /// </summary>
+    /// <remarks>
+    /// 深さの多い側から順に、種のリードを両端へ延ばして配列を作り (<see cref="ContigExtender"/>)、
+    /// 通して読んだリードのない所では切り、リードの多数決で磨いてから (<see cref="ConsensusPolisher"/>)、
+    /// 分子の端の積み上がりで形を決める (<see cref="LongReadTopology"/>)。どの配列にも当たらないリードが残れば次の種を取る。
+    /// </remarks>
+    internal static class LongReadAssembler
+    {
+        #region 定数
+
+        /// <summary>
+        /// 書き出す配列の長さの下限
+        /// </summary>
+        private const int C_配列の長さの下限 = 1000;
+
+        /// <summary>
+        /// 書き出す配列の平均の深さの下限
+        /// </summary>
+        private const double C_深さの下限 = 5D;
+
+        /// <summary>
+        /// 混入を疑う、本体に対する相対深さの上限
+        /// </summary>
+        private const double C_混入の相対深さ = 0.2D;
+
+        /// <summary>
+        /// 配列の数の上限
+        /// </summary>
+        private const int C_配列の数の上限 = 50;
+
+        /// <summary>
+        /// 種を試す回数の上限
+        /// </summary>
+        private const int C_種の試行の上限 = 300;
+
+        /// <summary>
+        /// 通して読んだとみなす、位置の前後の長さ
+        /// </summary>
+        private const int C_通しの余白 = 200;
+
+        /// <summary>
+        /// 繋がりを認めるのに要る、通して読んだリードの数
+        /// </summary>
+        private const int C_通しの下限 = 2;
+
+        /// <summary>
+        /// 磨きに使う深さの上限
+        /// </summary>
+        private const int C_磨きの深さ = 200;
+
+        /// <summary>
+        /// 磨きの回数
+        /// </summary>
+        private const int C_磨きの回数 = 4;
+
+        /// <summary>
+        /// 環を解析するとき、継ぎ目を跨ぐリードのために先頭を末尾に足す長さ
+        /// </summary>
+        private const int C_環の足し = 30000;
+
+        /// <summary>
+        /// 5' 端が分子の端とみなせる、リードの端の並ばない塩基の上限
+        /// </summary>
+        private const int C_端の余りの上限 = 60;
+
+        #endregion
+
+        #region 公開メソッド
+
+        /// <summary>
+        /// 組み立てて unitigs.fasta に書き出す
+        /// </summary>
+        /// <param name="p_引数">実行時引数</param>
+        /// <param name="p_一時ディレクトリ">出力先</param>
+        public static void V_組み立て(Parameters p_引数, string p_一時ディレクトリ)
+        {
+            LongReadSet l_集まり;
+            using (new StageTimer("long read load"))
+            {
+                l_集まり = new LongReadSet(LongReadLoader.Get_リード群(p_引数.A_長リードのパス), p_引数.A_スレッド数);
+            }
+
+            var l_配列群 = Get_配列群(l_集まり);
+            var l_出力パス = Path.Combine(p_一時ディレクトリ, Consts.Unitigファイル名);
+            using (var l_書き込み = new FastaWriter(l_出力パス))
+            {
+                for (var l_番号 = 0; l_番号 < l_配列群.Count; l_番号++)
+                {
+                    l_書き込み.V_書き込み(AssemblyApplication.Get_見出し(l_番号 + 1, l_配列群[l_番号]), l_配列群[l_番号].A_配列);
+                }
+            }
+
+            Logger.V_出力(メッセージID.Unitigを書き出した, l_配列群.Count, l_出力パス);
+        }
+
+        /// <summary>
+        /// 配列を深さと長さの大きい順に返す
+        /// </summary>
+        /// <param name="p_集まり">リード</param>
+        /// <returns>形と相対深さを決めた配列</returns>
+        public static List<形を決めた配列> Get_配列群(LongReadSet p_集まり)
+        {
+            var l_extender = new ContigExtender(p_集まり);
+            var l_説明済み = new bool[p_集まり.A_リード群.Count];
+            List<(形を決めた配列 A_配列, double A_深さ)> l_結果 = [];
+            for (var l_試行 = 0; l_試行 < C_種の試行の上限 && l_結果.Count < C_配列の数の上限; l_試行++)
+            {
+                if (Get_種の番号(p_集まり, l_説明済み) is not { } l_種の番号)
+                {
+                    break;
+                }
+
+                l_説明済み[l_種の番号] = true;
+                if (Get_支持される区間(p_集まり, l_種の番号) is not { } l_種)
+                {
+                    continue;
+                }
+
+                // 既に作った配列の中の種からは延ばさない (同じ配列を作り直さない)
+                if (Is既出(l_種, l_結果))
+                {
+                    continue;
+                }
+
+                byte[] l_延ばした;
+                bool l_Is環;
+                using (new StageTimer("long read extension"))
+                {
+                    (l_延ばした, l_Is環) = l_extender.Get_延ばした配列(l_種, x => Is既出(x, l_結果));
+                }
+
+                foreach (var (l_断片, l_Is断片は環) in Get_通して読める断片(p_集まり, l_延ばした, l_Is環))
+                {
+                    if (l_断片.Length < C_配列の長さの下限 || Is既出(l_断片, l_結果))
+                    {
+                        V_説明済みにする(p_集まり, l_断片, l_Is断片は環, l_説明済み);
+                        continue;
+                    }
+
+                    byte[] l_磨いた;
+                    using (new StageTimer("long read polishing"))
+                    {
+                        l_磨いた = Get_磨いた配列(p_集まり, l_断片, l_Is断片は環);
+                    }
+
+                    var (l_配列, l_深さ) = Get_形を決めた配列(p_集まり, l_磨いた, l_Is断片は環);
+                    V_説明済みにする(p_集まり, l_磨いた, l_Is断片は環, l_説明済み);
+                    // 磨く前は誤りが多くて重なりを見落とすことがあるので、磨いた後にもう一度確かめる
+                    if (Is既出(LongSequence.Get_符号列(l_配列.A_配列), l_結果))
+                    {
+                        continue;
+                    }
+
+                    Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] 配列 {l_配列.A_配列.Length:N0} bp を作った (環に閉じた: {(l_Is断片は環 ? "はい" : "いいえ")}、平均の深さ {l_深さ:F1})"));
+                    if (l_深さ >= C_深さの下限)
+                    {
+                        l_結果.Add((l_配列, l_深さ));
+                    }
+                }
+            }
+
+            return Get_印を付けた配列群(l_結果);
+        }
+
+        #endregion
+
+        #region 内部メソッド
+
+        /// <summary>
+        /// 深さの多い順に並べ、相対深さと混入の印を付ける
+        /// </summary>
+        /// <param name="p_配列群">配列と平均の深さ</param>
+        /// <returns>印を付けた配列</returns>
+        private static List<形を決めた配列> Get_印を付けた配列群(List<(形を決めた配列 A_配列, double A_深さ)> p_配列群)
+        {
+            var l_順 = p_配列群.OrderByDescending(static x => x.A_深さ * x.A_配列.A_配列.Length).ToList();
+            List<形を決めた配列> l_結果 = [];
+            for (var l_番号 = 0; l_番号 < l_順.Count; l_番号++)
+            {
+                var l_相対深さ = l_順[l_番号].A_深さ / l_順[0].A_深さ;
+                var l_Is混入 = l_相対深さ < C_混入の相対深さ;
+                l_結果.Add(l_順[l_番号].A_配列 with { A_混入 = new 混入の判定(l_番号 + 1, l_相対深さ, l_Is混入, !l_Is混入) });
+            }
+
+            return l_結果;
+        }
+
+        /// <summary>
+        /// 次の種にするリードを選ぶ (残りのリードの主な深さに合う、長めのリード。最長の 1 割はキメラや連結体が多いので後に回す)
+        /// </summary>
+        /// <param name="p_集まり">リード</param>
+        /// <param name="p_説明済み">どれかの配列で説明できたリード</param>
+        /// <returns>リードの番号、残りがなければ null</returns>
+        private static int? Get_種の番号(LongReadSet p_集まり, bool[] p_説明済み)
+        {
+            var l_残り = Enumerable.Range(0, p_説明済み.Length).Where(x => !p_説明済み[x]).ToList();
+            if (l_残り.Count < C_深さの下限)
+            {
+                return null;
+            }
+
+            var l_深さ順 = l_残り.OrderBy(x => p_集まり.A_深さ群[x]).ThenBy(static x => x).ToList();
+            var l_半分 = l_残り.Sum(x => (long)p_集まり.A_リード群[x].Length) / 2;
+            var l_累計 = 0L;
+            var l_主な深さ = 0;
+            foreach (var l_番 in l_深さ順)
+            {
+                l_累計 += p_集まり.A_リード群[l_番].Length;
+                if (l_累計 >= l_半分)
+                {
+                    l_主な深さ = p_集まり.A_深さ群[l_番];
+                    break;
+                }
+            }
+
+            var l_候補 = l_残り.Where(x => p_集まり.A_深さ群[x] >= l_主な深さ / 2 && p_集まり.A_深さ群[x] <= 2 * l_主な深さ)
+                .OrderByDescending(x => p_集まり.A_リード群[x].Length).ThenBy(static x => x).ToList();
+            return l_候補.Count == 0 ? l_残り[0] : l_候補[l_候補.Count / 10];
+        }
+
+        /// <summary>
+        /// 種のリードのうち、ほかのリードが通して読んでいる最も長い区間 (キメラの継ぎ目やアダプターを外す)
+        /// </summary>
+        /// <param name="p_集まり">リード</param>
+        /// <param name="p_番号">種のリードの番号</param>
+        /// <returns>区間の配列、短すぎれば null</returns>
+        private static byte[]? Get_支持される区間(LongReadSet p_集まり, int p_番号)
+        {
+            const int C_内側 = 100;
+            var l_種 = p_集まり.A_リード群[p_番号];
+            var l_差分 = new int[l_種.Length + 1];
+            foreach (var l_一覧 in p_集まり.Get_当たり群(l_種))
+            {
+                foreach (var l_当たり in l_一覧)
+                {
+                    if (l_当たり.A_リード == p_番号 || l_当たり.A_対象終了 - l_当たり.A_対象開始 <= 2 * C_内側)
+                    {
+                        continue;
+                    }
+
+                    l_差分[l_当たり.A_対象開始 + C_内側]++;
+                    l_差分[l_当たり.A_対象終了 - C_内側]--;
+                }
+            }
+
+            var l_深さ = 0;
+            var l_始まり = -1;
+            var (l_最長の始まり, l_最長の長さ) = (0, 0);
+            for (var l_位置 = 0; l_位置 <= l_種.Length; l_位置++)
+            {
+                l_深さ += l_差分[l_位置];
+                if (l_深さ >= C_通しの下限 + 1 && l_位置 < l_種.Length)
+                {
+                    l_始まり = l_始まり < 0 ? l_位置 : l_始まり;
+                }
+                else if (l_始まり >= 0)
+                {
+                    if (l_位置 - l_始まり > l_最長の長さ)
+                    {
+                        (l_最長の始まり, l_最長の長さ) = (l_始まり, l_位置 - l_始まり);
+                    }
+
+                    l_始まり = -1;
+                }
+            }
+
+            if (l_最長の長さ + (2 * C_内側) < C_配列の長さの下限)
+            {
+                return null;
+            }
+
+            var l_から = Math.Max(0, l_最長の始まり - C_内側);
+            var l_まで = Math.Min(l_種.Length, l_最長の始まり + l_最長の長さ + C_内側);
+            return l_種[l_から..l_まで];
+        }
+
+        /// <summary>
+        /// 環なら継ぎ目を跨ぐために先頭を末尾に足した配列
+        /// </summary>
+        /// <param name="p_配列">配列</param>
+        /// <param name="p_Is環">環か</param>
+        /// <returns>当てる対象の配列</returns>
+        private static byte[] Get_当てる対象(byte[] p_配列, bool p_Is環)
+        {
+            return p_Is環 ? [.. p_配列, .. p_配列.AsSpan(0, Math.Min(p_配列.Length, C_環の足し))] : p_配列;
+        }
+
+        /// <summary>
+        /// リードの当たりのうち、リードの上で互いに半分より重ならないものを得点の順に取る (反復などで重ねて当たるものを除く)
+        /// </summary>
+        /// <param name="p_当たり群">得点の高い順の当たり</param>
+        /// <returns>主な当たり</returns>
+        private static List<ReadMapping> Get_主な当たり(List<ReadMapping> p_当たり群)
+        {
+            List<ReadMapping> l_結果 = [];
+            foreach (var l_当たり in p_当たり群)
+            {
+                var (l_から, l_まで) = Get_元の向きの区間(l_当たり);
+                if (l_結果.All(x =>
+                {
+                    var (l_他から, l_他まで) = Get_元の向きの区間(x);
+                    return Math.Min(l_まで, l_他まで) - Math.Max(l_から, l_他から) < (l_まで - l_から) / 2;
+                }))
+                {
+                    l_結果.Add(l_当たり);
+                }
+            }
+
+            return l_結果;
+        }
+
+        /// <summary>
+        /// 当たりがリードのどこを使うか (リードの元の向き)
+        /// </summary>
+        /// <param name="p_当たり">当たり</param>
+        /// <returns>区間</returns>
+        private static (int A_から, int A_まで) Get_元の向きの区間(ReadMapping p_当たり)
+        {
+            return p_当たり.A_Is逆 ? (p_当たり.A_リード長 - p_当たり.A_リード終了, p_当たり.A_リード長 - p_当たり.A_リード開始) : (p_当たり.A_リード開始, p_当たり.A_リード終了);
+        }
+
+        /// <summary>
+        /// 通して読んだリードのない所で切る
+        /// </summary>
+        /// <param name="p_集まり">リード</param>
+        /// <param name="p_配列">延ばした配列</param>
+        /// <param name="p_Is環">環か</param>
+        /// <returns>断片と、環か</returns>
+        private static List<(byte[] A_配列, bool A_Is環)> Get_通して読める断片(LongReadSet p_集まり, byte[] p_配列, bool p_Is環)
+        {
+            if (p_配列.Length < C_配列の長さの下限)
+            {
+                return [(p_配列, p_Is環)];
+            }
+
+            var l_対象 = Get_当てる対象(p_配列, p_Is環);
+            var l_差分 = new int[l_対象.Length + 1];
+            foreach (var l_一覧 in p_集まり.Get_当たり群(l_対象))
+            {
+                foreach (var l_当たり in l_一覧)
+                {
+                    var l_から = l_当たり.A_対象開始 + C_通しの余白;
+                    var l_まで = l_当たり.A_対象終了 - C_通しの余白;
+                    if (l_から < l_まで)
+                    {
+                        l_差分[l_から]++;
+                        l_差分[l_まで]--;
+                    }
+                }
+            }
+
+            var l_通し = new int[l_対象.Length];
+            var l_深さ = 0;
+            for (var l_位置 = 0; l_位置 < l_対象.Length; l_位置++)
+            {
+                l_深さ += l_差分[l_位置];
+                l_通し[l_位置] = l_深さ;
+            }
+
+            if (p_Is環)
+            {
+                // 環の位置は、足した側と合わせて数える (先頭の近くは足した側で通る)
+                var l_周長 = p_配列.Length;
+                List<int> l_切れ目 = [];
+                for (var l_位置 = 0; l_位置 < l_周長; l_位置++)
+                {
+                    if (l_通し[l_位置] + (l_位置 + l_周長 < l_対象.Length ? l_通し[l_位置 + l_周長] : 0) < C_通しの下限)
+                    {
+                        l_切れ目.Add(l_位置);
+                    }
+                }
+
+                if (l_切れ目.Count == 0)
+                {
+                    return [(p_配列, true)];
+                }
+
+                var l_中 = l_切れ目[0];
+                return Get_通して読める断片(p_集まり, [.. p_配列.AsSpan(l_中), .. p_配列.AsSpan(0, l_中)], false);
+            }
+
+            List<(byte[] A_配列, bool A_Is環)> l_結果 = [];
+            var l_始まり = 0;
+            for (var l_位置 = C_通しの余白 + 100; l_位置 < p_配列.Length - C_通しの余白 - 100; l_位置++)
+            {
+                if (l_通し[l_位置] >= C_通しの下限)
+                {
+                    continue;
+                }
+
+                l_結果.Add((p_配列[l_始まり..l_位置], false));
+                while (l_位置 < p_配列.Length - 1 && l_通し[l_位置] < C_通しの下限)
+                {
+                    l_位置++;
+                }
+
+                l_始まり = l_位置;
+            }
+
+            l_結果.Add((p_配列[l_始まり..], false));
+            return l_結果;
+        }
+
+        /// <summary>
+        /// 既に作った配列にほぼ含まれるか
+        /// </summary>
+        /// <param name="p_配列">配列</param>
+        /// <param name="p_結果">既に作った配列</param>
+        /// <returns>8 割以上が揃えば真</returns>
+        private static bool Is既出(byte[] p_配列, List<(形を決めた配列 A_配列, double A_深さ)> p_結果)
+        {
+            var l_目印 = Minimizer.Get_目印群(p_配列);
+            return p_結果.Any(x =>
+            {
+                var l_索引 = new MinimizerIndex(LongSequence.Get_符号列(x.A_配列.A_配列));
+                var l_当たり = l_索引.Get_当たり群(0, l_目印, p_配列.Length);
+                return Get_主な当たり(l_当たり).Sum(static y => y.A_リード終了 - y.A_リード開始) >= 0.8D * p_配列.Length;
+            });
+        }
+
+        /// <summary>
+        /// 配列に半分以上が当たるリードを説明済みにする
+        /// </summary>
+        /// <param name="p_集まり">リード</param>
+        /// <param name="p_配列">配列</param>
+        /// <param name="p_Is環">環か</param>
+        /// <param name="p_説明済み">説明済みの印</param>
+        private static void V_説明済みにする(LongReadSet p_集まり, byte[] p_配列, bool p_Is環, bool[] p_説明済み)
+        {
+            var l_当たり群 = p_集まり.Get_当たり群(Get_当てる対象(p_配列, p_Is環));
+            for (var l_番 = 0; l_番 < l_当たり群.Length; l_番++)
+            {
+                if (Get_主な当たり(l_当たり群[l_番]).Sum(static x => x.A_リード終了 - x.A_リード開始) >= p_集まり.A_リード群[l_番].Length / 2)
+                {
+                    p_説明済み[l_番] = true;
+                }
+            }
+        }
+
+        /// <summary>
+        /// 当たりを塩基の単位で並べる (深さが上限を超えるなら、リードの番号で等間隔に間引く)
+        /// </summary>
+        /// <param name="p_集まり">リード</param>
+        /// <param name="p_対象">対象の配列</param>
+        /// <param name="p_当たり群">当たり</param>
+        /// <returns>向きを揃えたリードと並び</returns>
+        private static List<(byte[] A_リード, BaseAlignment A_並び, bool A_Is逆)> Get_並び群(LongReadSet p_集まり, byte[] p_対象, List<ReadMapping> p_当たり群)
+        {
+            var l_深さ = p_当たり群.Sum(static x => (long)(x.A_対象終了 - x.A_対象開始)) / (double)Math.Max(1, p_対象.Length);
+            var l_残す割合 = Math.Min(1D, C_磨きの深さ / Math.Max(1D, l_深さ));
+            var l_選んだ = p_当たり群.Where((_, x) => Math.Floor((x + 1) * l_残す割合) > Math.Floor(x * l_残す割合)).ToList();
+            var l_結果 = new (byte[] A_リード, BaseAlignment A_並び, bool A_Is逆)[l_選んだ.Count];
+            _ = Parallel.For(0, l_選んだ.Count, l_番 =>
+            {
+                var l_リード = p_集まり.Get_向きを揃えたリード(l_選んだ[l_番]);
+                l_結果[l_番] = (l_リード, ReadAligner.Get_整列(p_対象, l_リード, l_選んだ[l_番]), l_選んだ[l_番].A_Is逆);
+            });
+            return [.. l_結果];
+        }
+
+        /// <summary>
+        /// リードの多数決で繰り返し磨く (環は回して、継ぎ目も内側にして磨く)
+        /// </summary>
+        /// <param name="p_集まり">リード</param>
+        /// <param name="p_配列">磨く前の配列</param>
+        /// <param name="p_Is環">環か</param>
+        /// <returns>磨いた配列</returns>
+        private static byte[] Get_磨いた配列(LongReadSet p_集まり, byte[] p_配列, bool p_Is環)
+        {
+            // 延長はリードのはみ出しが短いと止まるので、線状の端は届いたリードの中央のはみ出しだけ足してから磨く
+            var l_配列 = p_Is環 ? p_配列 : LongSequence.Get_逆相補(Get_右端を足した配列(p_集まり, LongSequence.Get_逆相補(Get_右端を足した配列(p_集まり, p_配列))));
+            for (var l_回 = 0; l_回 < C_磨きの回数; l_回++)
+            {
+                if (p_Is環)
+                {
+                    var l_中 = l_配列.Length / 2;
+                    l_配列 = [.. l_配列.AsSpan(l_中), .. l_配列.AsSpan(0, l_中)];
+                }
+
+                var l_当たり群 = p_集まり.Get_当たり群(l_配列).SelectMany(Get_主な当たり).ToList();
+                var (l_次, l_置き換えた数) = ConsensusPolisher.Get_磨いた配列(l_配列, Get_並び群(p_集まり, l_配列, l_当たり群));
+                Logger.V_出力_そのまま(FormattableString.Invariant($"[Debug] 磨き {l_回 + 1} 回目: {l_置き換えた数:N0} 区間を置き換えた ({l_配列.Length:N0} → {l_次.Length:N0} bp)"));
+                l_配列 = l_次;
+                if (l_置き換えた数 == 0 && !p_Is環)
+                {
+                    break;
+                }
+            }
+
+            // 最後に、同じ塩基の長い連続の長さを鎖ごとに数え直す
+            var l_当たり = p_集まり.Get_当たり群(l_配列).SelectMany(Get_主な当たり).ToList();
+            var (l_直した, l_直した数) = ConsensusPolisher.Get_連続を直した配列(l_配列, Get_並び群(p_集まり, l_配列, l_当たり));
+            Logger.V_出力_そのまま(FormattableString.Invariant($"[Debug] 同じ塩基の連続の長さを {l_直した数:N0} か所直した"));
+            return l_直した;
+        }
+
+        /// <summary>
+        /// 右の端に届くリードのはみ出しの中央値が正なら、その長さのはみ出しを持つリードの塩基を足す
+        /// </summary>
+        /// <remarks>
+        /// 分子の端では大半のリードがそこで終わるので中央値は 0 前後になり、端が手前で切れているときだけ伸びる。
+        /// </remarks>
+        /// <param name="p_集まり">リード</param>
+        /// <param name="p_配列">配列</param>
+        /// <returns>足した配列</returns>
+        private static byte[] Get_右端を足した配列(LongReadSet p_集まり, byte[] p_配列)
+        {
+            const int C_届くとみなす余り = 300;
+            const int C_足す上限 = 500;
+            var l_ずれ = Math.Max(0, p_配列.Length - (4 * C_届くとみなす余り));
+            var l_末尾 = p_配列[l_ずれ..];
+            List<(int A_はみ出し, ReadMapping A_当たり, int A_対象, int A_リード)> l_届く = [];
+            foreach (var l_一覧 in p_集まり.Get_当たり群(l_末尾))
+            {
+                if (l_一覧.Count == 0 || l_一覧[0].A_対象終了 < l_末尾.Length - C_届くとみなす余り)
+                {
+                    continue;
+                }
+
+                var l_当たり = l_一覧[0];
+                var (l_t, l_r) = ReadAligner.Get_右端(l_末尾, p_集まり.Get_向きを揃えたリード(l_当たり), l_当たり.A_対象終了, l_当たり.A_リード終了);
+                l_届く.Add((l_当たり.A_リード長 - l_r - (l_末尾.Length - l_t), l_当たり, l_t, l_r));
+            }
+
+            if (l_届く.Count < C_通しの下限 + 1)
+            {
+                return p_配列;
+            }
+
+            var l_中央 = l_届く.OrderBy(static x => x.A_はみ出し).ThenBy(static x => x.A_当たり.A_リード).ElementAt(l_届く.Count / 2);
+            if (l_中央.A_はみ出し is <= 0 or > C_足す上限)
+            {
+                return p_配列;
+            }
+
+            var l_リード = p_集まり.Get_向きを揃えたリード(l_中央.A_当たり);
+            return [.. p_配列.AsSpan(0, l_ずれ + l_中央.A_対象), .. l_リード.AsSpan(l_中央.A_リード)];
+        }
+
+        /// <summary>
+        /// 分子の端の積み上がりで形を決め、端を揃える
+        /// </summary>
+        /// <param name="p_集まり">リード</param>
+        /// <param name="p_配列">磨いた配列</param>
+        /// <param name="p_Is環">環に閉じたか</param>
+        /// <returns>形を決めた配列と、平均の深さ</returns>
+        private static (形を決めた配列 A_配列, double A_深さ) Get_形を決めた配列(LongReadSet p_集まり, byte[] p_配列, bool p_Is環)
+        {
+            var l_長さ = p_配列.Length;
+            var l_対象 = Get_当てる対象(p_配列, p_Is環);
+            var l_順鎖 = new long[l_長さ];
+            var l_逆鎖 = new long[l_長さ];
+            var l_深さ = new int[l_長さ];
+            var l_塩基の合計 = 0L;
+            var l_当たり群 = p_集まり.Get_当たり群(l_対象);
+            foreach (var l_一覧 in l_当たり群)
+            {
+                foreach (var l_当たり in Get_主な当たり(l_一覧))
+                {
+                    l_塩基の合計 += l_当たり.A_対象終了 - l_当たり.A_対象開始;
+                    for (var l_位置 = l_当たり.A_対象開始; l_位置 < l_当たり.A_対象終了 && (p_Is環 || l_位置 < l_長さ); l_位置++)
+                    {
+                        l_深さ[l_位置 % l_長さ]++;
+                    }
+
+                    // リードの元の 5' 端は、順向きなら当たりの左端、逆向きなら右端
+                    var l_リード = p_集まり.Get_向きを揃えたリード(l_当たり);
+                    if (!l_当たり.A_Is逆)
+                    {
+                        var (l_t, l_r) = ReadAligner.Get_左端(l_対象, l_リード, l_当たり);
+                        if (l_r <= C_端の余りの上限 && (p_Is環 || l_t - l_r >= -C_端の余りの上限))
+                        {
+                            l_順鎖[Get_位置(l_t - l_r, l_長さ, p_Is環)]++;
+                        }
+                    }
+                    else
+                    {
+                        var (l_t, l_r) = ReadAligner.Get_右端(l_対象, l_リード, l_当たり.A_対象終了, l_当たり.A_リード終了);
+                        var l_余り = l_リード.Length - l_r;
+                        if (l_余り <= C_端の余りの上限)
+                        {
+                            l_逆鎖[Get_位置(l_t + l_余り - 1, l_長さ, p_Is環)]++;
+                        }
+                    }
+                }
+            }
+
+            var l_平均の深さ = (double)l_塩基の合計 / l_長さ;
+            var l_文字列 = LongSequence.Get_文字列(p_配列);
+            Logger.V_出力_そのまま(FormattableString.Invariant($"[Debug] 端の候補: 順鎖 {Get_内訳(l_順鎖)}、逆鎖 {Get_内訳(l_逆鎖)}"));
+            if (p_Is環)
+            {
+                return (LongReadTopology.Get_形を決めた環(l_文字列, l_順鎖, l_逆鎖, l_深さ), l_平均の深さ);
+            }
+
+            return (Get_形を決めた線(l_文字列, l_順鎖, l_逆鎖), l_平均の深さ);
+        }
+
+        /// <summary>
+        /// 環に閉じなかった配列を、両端の積み上がりで切りそろえ、末端反復があれば書く
+        /// </summary>
+        /// <param name="p_配列">配列</param>
+        /// <param name="p_順鎖">順鎖の 5' 端の数</param>
+        /// <param name="p_逆鎖">逆鎖の 5' 端の数</param>
+        /// <returns>形を決めた配列</returns>
+        private static 形を決めた配列 Get_形を決めた線(string p_配列, long[] p_順鎖, long[] p_逆鎖)
+        {
+            const int C_端の近く = 5000;
+            // 末端反復の写しに当たったリードが反対の端の近くに積み上がるので、左端は先頭の側、右端は末尾の側だけで探す
+            var l_幅 = Math.Min(C_端の近く, p_配列.Length / 2);
+            var l_左端 = LongReadTopology.Get_端の位置(p_順鎖[..l_幅], p_Is環: false, (double)p_順鎖.Sum() / p_順鎖.Length);
+            var l_右端 = LongReadTopology.Get_端の位置(p_逆鎖[^l_幅..], p_Is環: false, (double)p_逆鎖.Sum() / p_逆鎖.Length) is { } l_番 ? p_配列.Length - l_幅 + l_番 : (int?)null;
+            var l_から = l_左端 ?? 0;
+            var l_まで = l_右端 is { } l_c ? l_c + 1 : p_配列.Length;
+            var l_Is両端 = l_左端 is not null && l_右端 is not null;
+            var l_配列 = p_配列[l_から..l_まで];
+            var l_反復長 = Get_両端の反復長(l_配列);
+            if (l_Is両端 && l_反復長 > 0)
+            {
+                return new 形を決めた配列(l_配列, 配列の形.末端反復, l_反復長);
+            }
+
+            return new 形を決めた配列(l_配列, l_Is両端 ? 配列の形.線状 : 配列の形.断片);
+        }
+
+        /// <summary>
+        /// 先頭と末尾に同じ配列があれば、その長さ (末端反復)
+        /// </summary>
+        /// <param name="p_配列">配列</param>
+        /// <returns>長さ、なければ 0</returns>
+        public static int Get_両端の反復長(string p_配列)
+        {
+            const int C_端の余り = 100;
+            const int C_反復の上限 = 40000;
+            var l_幅 = Math.Min(C_反復の上限, p_配列.Length / 2);
+            var l_頭 = LongSequence.Get_符号列(p_配列[..l_幅]);
+            var l_尾 = LongSequence.Get_符号列(p_配列[^l_幅..]);
+            var l_当たり = new MinimizerIndex(l_頭).Get_当たり群(0, Minimizer.Get_目印群(l_尾), l_尾.Length)
+                .FirstOrDefault(x => !x.A_Is逆 && x.A_対象開始 <= C_端の余り && x.A_リード終了 >= l_幅 - C_端の余り);
+            return l_当たり is null ? 0 : l_幅 - l_当たり.A_リード位置群[0] + l_当たり.A_対象位置群[0];
+        }
+
+        /// <summary>
+        /// 対象の位置を配列の上の位置にする
+        /// </summary>
+        /// <param name="p_位置">対象の位置</param>
+        /// <param name="p_長さ">配列の長さ</param>
+        /// <param name="p_Is環">環か</param>
+        /// <returns>位置</returns>
+        private static int Get_位置(int p_位置, int p_長さ, bool p_Is環)
+        {
+            return p_Is環 ? ((p_位置 % p_長さ) + p_長さ) % p_長さ : Math.Clamp(p_位置, 0, p_長さ - 1);
+        }
+
+        /// <summary>
+        /// ログに書く、数の多い位置の内訳
+        /// </summary>
+        /// <param name="p_数">位置ごとの数</param>
+        /// <returns>内訳</returns>
+        private static string Get_内訳(long[] p_数)
+        {
+            var l_上位 = Enumerable.Range(0, p_数.Length).OrderByDescending(x => p_数[x]).Take(3).Select(x => FormattableString.Invariant($"{x}:{p_数[x]}"));
+            return FormattableString.Invariant($"合計 {p_数.Sum()} 本、上位 {string.Join(", ", l_上位)}");
+        }
+
+        #endregion
+    }
+}
