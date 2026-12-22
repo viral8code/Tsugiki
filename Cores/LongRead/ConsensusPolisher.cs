@@ -54,6 +54,31 @@
         /// </summary>
         private const int C_連続の脇 = 2;
 
+        /// <summary>
+        /// 鎖で割れた列を直すのに要る、鎖ごとのリードの数
+        /// </summary>
+        private const int C_鎖ごとのリードの下限 = 10;
+
+        /// <summary>
+        /// 鎖で割れた列で G か C を選ぶのに要る、その鎖の中の割合
+        /// </summary>
+        private const double C_選ぶ鎖の割合の下限 = 0.4D;
+
+        /// <summary>
+        /// 鎖で割れた列で G か C を選ぶのに要る、反対の鎖の中の割合
+        /// </summary>
+        private const double C_反対の鎖の割合の下限 = 0.1D;
+
+        /// <summary>
+        /// 列に並ぶ値の種類 (4 塩基と欠失)
+        /// </summary>
+        private const int C_列の種類 = 5;
+
+        /// <summary>
+        /// 欠失を表す値
+        /// </summary>
+        private const int C_欠失の値 = 4;
+
         #endregion
 
         #region 公開メソッド
@@ -233,9 +258,95 @@
             return ([.. l_結果], l_直した数);
         }
 
+        /// <summary>
+        /// 両鎖の最も多い塩基が A と G、または T と C に割れた列を、G か C にした配列を返す (長さは変わらない)
+        /// </summary>
+        /// <remarks>
+        /// 修飾された塩基のある配列 (大腸菌などの dam の GATC、dcm の CCWGG) では、Nanopore は片方の鎖で決まって G を A、C を T と読む。
+        /// 本物の違いは両鎖に出るので、鎖で割れた列は読み誤りで、G か C を読んでいる鎖の方が正しい。
+        /// 鎖の割れた区間を割合で選ぶだけでは、読み誤る鎖の方が揃っていると誤った方を取るため、列ごとに直す。
+        /// 片方の鎖が A や T しか読んでいない列は別の読み誤りのことがあるので、G か C が反対の鎖にも出る列だけを直す。
+        /// </remarks>
+        /// <param name="p_配列">磨いた配列</param>
+        /// <param name="p_並び群">当たりの向きに揃えたリードと、その並びと向き (p_配列 に並べ直したもの)</param>
+        /// <returns>直した配列と、直した塩基の数</returns>
+        public static (byte[] A_配列, int A_直した数) Get_鎖で割れた塩基を直した配列(byte[] p_配列, IReadOnlyList<(byte[] A_リード, BaseAlignment A_並び, bool A_Is逆)> p_並び群)
+        {
+            // 列ごと・鎖ごとの、塩基 (0 から 3) と欠失の数
+            var l_数 = new int[p_配列.Length * 2 * C_列の種類];
+            foreach (var (l_リード, l_並び, l_Is逆) in p_並び群)
+            {
+                var l_鎖 = l_Is逆 ? C_列の種類 : 0;
+                for (var l_列 = 0; l_列 + 1 < l_並び.A_位置群.Length; l_列++)
+                {
+                    var l_始まり = l_並び.A_位置群[l_列];
+                    var l_値 = l_並び.A_位置群[l_列 + 1] == l_始まり ? C_欠失の値 : l_リード[l_始まり];
+                    l_数[((l_並び.A_対象開始 + l_列) * 2 * C_列の種類) + l_鎖 + l_値]++;
+                }
+            }
+
+            var l_結果 = (byte[])p_配列.Clone();
+            var l_直した数 = 0;
+            for (var l_位置 = 0; l_位置 < p_配列.Length; l_位置++)
+            {
+                var l_順 = Get_列の最多(l_数.AsSpan(l_位置 * 2 * C_列の種類, C_列の種類));
+                var l_逆 = Get_列の最多(l_数.AsSpan((l_位置 * 2 * C_列の種類) + C_列の種類, C_列の種類));
+                if (l_順.A_値 == C_欠失の値 || l_逆.A_値 == C_欠失の値 || !Is塩基の置き換わり(l_順.A_値, l_逆.A_値))
+                {
+                    continue;
+                }
+
+                // C と G の符号は 1 と 2。修飾による読み誤りは一部のリードに留まるので、G か C は反対の鎖にも少しは出る
+                var l_Is順を選ぶ = l_順.A_値 is 1 or 2;
+                var l_選ぶ = l_Is順を選ぶ ? l_順 : l_逆;
+                var l_反対 = l_数.AsSpan((l_位置 * 2 * C_列の種類) + (l_Is順を選ぶ ? C_列の種類 : 0), C_列の種類);
+                if (l_選ぶ.A_割合 >= C_選ぶ鎖の割合の下限
+                    && l_反対[l_選ぶ.A_値] >= C_反対の鎖の割合の下限 * (l_反対[0] + l_反対[1] + l_反対[2] + l_反対[3] + l_反対[4])
+                    && l_結果[l_位置] != l_選ぶ.A_値)
+                {
+                    l_結果[l_位置] = (byte)l_選ぶ.A_値;
+                    l_直した数++;
+                }
+            }
+
+            return (l_結果, l_直した数);
+        }
+
         #endregion
 
         #region 内部メソッド
+
+        /// <summary>
+        /// 2 つの塩基が A と G、または C と T の組か (符号は A=0、C=1、G=2、T=3)
+        /// </summary>
+        /// <param name="p_a">塩基</param>
+        /// <param name="p_b">塩基</param>
+        /// <returns>組なら真</returns>
+        private static bool Is塩基の置き換わり(int p_a, int p_b)
+        {
+            return (p_a ^ p_b) == 2;
+        }
+
+        /// <summary>
+        /// 列の中の、1 つの鎖の最も多い値とその割合
+        /// </summary>
+        /// <param name="p_数">塩基と欠失の数</param>
+        /// <returns>値と割合 (リードが下限に満たなければ欠失、割合 0)</returns>
+        private static (int A_値, double A_割合) Get_列の最多(ReadOnlySpan<int> p_数)
+        {
+            var l_値 = 0;
+            var l_合計 = 0;
+            for (var l_番 = 0; l_番 < p_数.Length; l_番++)
+            {
+                l_合計 += p_数[l_番];
+                if (p_数[l_番] > p_数[l_値])
+                {
+                    l_値 = l_番;
+                }
+            }
+
+            return l_合計 < C_鎖ごとのリードの下限 ? (C_欠失の値, 0D) : (l_値, (double)p_数[l_値] / l_合計);
+        }
 
         /// <summary>
         /// 小区間の区切りの位置 (揃った列が 2 つ続き、その 2 塩基が違う所。同じ塩基の連続の中では切らない)

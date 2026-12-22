@@ -1,4 +1,6 @@
-﻿using System.Text;
+﻿using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
 using Tsugiki.Cores.LongRead;
 using Tsugiki.Models.UnitigBuilding;
 
@@ -133,6 +135,40 @@ namespace Tsugiki.Tests.Core.LongRead
             var l_形 = LongReadTopology.Get_形を決めた環(Get_乱数の配列(20000, 10), l_順, new long[20000], new int[20000]);
 
             Assert.Equal(配列の形.保留, l_形.A_形);
+        }
+
+        // 列の塩基を、順鎖と逆鎖それぞれ「塩基と本数」で指定する
+        [Theory]
+        // 順鎖の多数が G を A と読み、逆鎖は G: G にする
+        [InlineData('A', "A8G2", "G7A3", 'G')]
+        // 逆鎖の多数が C を T と読む: C にする
+        [InlineData('T', "C7T3", "T8C2", 'C')]
+        // 反対の鎖に C がまったく出ない割れ方は直さない
+        [InlineData('T', "T10", "C6T4", 'T')]
+        // 両鎖が同じ塩基なら直さない
+        [InlineData('A', "A8G2", "A9G1", 'A')]
+        // 置き換わりでない割れ方 (A と C) は直さない
+        [InlineData('A', "A8C2", "C7A3", 'A')]
+        public void 鎖で割れた列はGかCを読んだ鎖に合わせる(char p_今, string p_順, string p_逆, char p_期待)
+        {
+            var l_配列 = LongSequence.Get_符号列("TGCAT" + p_今 + "GATCG");
+            List<(byte[] A_リード, BaseAlignment A_並び, bool A_Is逆)> l_並び群 = [];
+            foreach (var (l_指定, l_Is逆) in new[] { (p_順, false), (p_逆, true) })
+            {
+                foreach (Match l_組 in Regex.Matches(l_指定, "([ACGT])([0-9]+)"))
+                {
+                    for (var l_番 = 0; l_番 < int.Parse(l_組.Groups[2].Value, CultureInfo.InvariantCulture); l_番++)
+                    {
+                        var l_リード = (byte[])l_配列.Clone();
+                        l_リード[5] = LongSequence.Get_符号列(l_組.Groups[1].Value)[0];
+                        l_並び群.Add((l_リード, new BaseAlignment(0, [.. Enumerable.Range(0, l_配列.Length + 1)]), l_Is逆));
+                    }
+                }
+            }
+
+            var (l_直した, _) = ConsensusPolisher.Get_鎖で割れた塩基を直した配列(l_配列, l_並び群);
+
+            Assert.Equal("TGCAT" + p_期待 + "GATCG", LongSequence.Get_文字列(l_直した));
         }
 
         #endregion

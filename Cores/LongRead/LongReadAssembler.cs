@@ -499,9 +499,12 @@ namespace Tsugiki.Cores.LongRead
                 }
             }
 
-            // 最後に、同じ塩基の長い連続の長さを鎖ごとに数え直す
+            // 最後に、鎖で割れた塩基を直し (長さは変わらないので並びはそのまま使える)、同じ塩基の長い連続の長さを鎖ごとに数え直す
             var l_当たり = p_集まり.Get_当たり群(l_配列).SelectMany(Get_主な当たり).ToList();
-            var (l_直した, l_直した数) = ConsensusPolisher.Get_連続を直した配列(l_配列, Get_並び群(p_集まり, l_配列, l_当たり));
+            var l_並び群 = Get_並び群(p_集まり, l_配列, l_当たり);
+            var (l_塩基を直した, l_塩基の数) = ConsensusPolisher.Get_鎖で割れた塩基を直した配列(l_配列, l_並び群);
+            Logger.V_出力_そのまま(FormattableString.Invariant($"[Debug] 鎖で割れた塩基を {l_塩基の数:N0} か所直した"));
+            var (l_直した, l_直した数) = ConsensusPolisher.Get_連続を直した配列(l_塩基を直した, l_並び群);
             Logger.V_出力_そのまま(FormattableString.Invariant($"[Debug] 同じ塩基の連続の長さを {l_直した数:N0} か所直した"));
             return l_直した;
         }
