@@ -126,6 +126,16 @@
         }
 
         /// <summary>
+        /// 一部のリードだけの集まりを作る
+        /// </summary>
+        /// <param name="p_番号群">使うリードの番号</param>
+        /// <returns>番号の順に並べた集まり</returns>
+        public LongReadSet Get_一部(IReadOnlyList<int> p_番号群)
+        {
+            return new LongReadSet([.. p_番号群.Select(x => this.A_リード群[x])], this._並列.MaxDegreeOfParallelism);
+        }
+
+        /// <summary>
         /// 当たりの向きに揃えたリード
         /// </summary>
         /// <param name="p_当たり">当たり</param>

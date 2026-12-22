@@ -137,6 +137,51 @@ namespace Tsugiki.Tests.Core.LongRead
             Assert.Equal(配列の形.保留, l_形.A_形);
         }
 
+        // 株ごとのリードの本数。半々に近くても、本体はどちらか片方の株そのものになる
+        [Theory]
+        [InlineData(150, 150)]
+        [InlineData(170, 130)]
+        [InlineData(210, 90)]
+        public void 近い株の混ざりは本体を行き来させず少ない方を別の配列にする(int p_多い本数, int p_少ない本数)
+        {
+            var l_株A = Get_乱数の配列(C_ゲノムの長さ, 11);
+            var l_塩基群 = l_株A.ToCharArray();
+            for (var l_位置 = 1000; l_位置 < 11000; l_位置 += 97)
+            {
+                l_塩基群[l_位置] = "ACGT"[("ACGT".IndexOf(l_塩基群[l_位置]) + 1) % 4];
+            }
+
+            var l_株B = new string(l_塩基群);
+            var l_乱数 = new Random(12);
+            List<byte[]> l_リード群 = [];
+            foreach (var (l_ゲノム, l_本数) in new[] { (l_株A, p_多い本数), (l_株B, p_少ない本数) })
+            {
+                for (var l_番 = 0; l_番 < l_本数; l_番++)
+                {
+                    var l_片 = (l_ゲノム + l_ゲノム).Substring(l_乱数.Next(l_ゲノム.Length), l_乱数.Next(2000, 6000));
+                    l_リード群.Add(Get_リード(l_乱数.Next(2) == 0 ? l_片 : Get_逆相補(l_片), l_乱数));
+                }
+            }
+
+            var l_結果 = LongReadAssembler.Get_配列群(new LongReadSet(l_リード群, 2));
+
+            var l_本体 = Assert.Single(l_結果, static x => x.A_少数側 is null);
+            var l_Is本体がA = Is回転で一致(l_株A, l_本体.A_配列);
+            Assert.True(l_Is本体がA || Is回転で一致(l_株B, l_本体.A_配列));
+            if (p_多い本数 > p_少ない本数)
+            {
+                Assert.True(l_Is本体がA);
+            }
+
+            var l_少数側 = Assert.Single(l_結果, static x => x.A_少数側 is not null);
+            var l_他の株 = l_Is本体がA ? l_株B : l_株A;
+            Assert.True(Is回転で一致(l_他の株, l_少数側.A_配列));
+            Assert.True(l_少数側.A_配列.Length > 9000);
+            Assert.Equal(1, l_少数側.A_少数側!.A_親番号);
+            Assert.InRange(l_少数側.A_少数側.A_割合, (double)p_少ない本数 / (p_多い本数 + p_少ない本数) - 0.1D, (double)p_少ない本数 / (p_多い本数 + p_少ない本数) + 0.1D);
+            Assert.Equal(1, l_本体.A_少数側の数);
+        }
+
         // 列の塩基を、順鎖と逆鎖それぞれ「塩基と本数」で指定する
         [Theory]
         // 順鎖の多数が G を A と読み、逆鎖は G: G にする

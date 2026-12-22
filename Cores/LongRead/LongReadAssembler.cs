@@ -3,6 +3,7 @@ using Tsugiki.Cores.Pipeline;
 using Tsugiki.Cores.UnitigBuilding;
 using Tsugiki.IO;
 using Tsugiki.Models.Foundation;
+using Tsugiki.Models.LongRead;
 using Tsugiki.Models.UnitigBuilding;
 using Tsugiki.Utilities;
 
@@ -15,6 +16,7 @@ namespace Tsugiki.Cores.LongRead
     /// 深さの多い側から順に、種のリードを両端へ延ばして配列を作り (<see cref="ContigExtender"/>)、
     /// 通して読んだリードのない所では切り、リードの多数決で磨いてから (<see cref="ConsensusPolisher"/>)、
     /// 分子の端の積み上がりで形を決める (<see cref="LongReadTopology"/>)。どの配列にも当たらないリードが残れば次の種を取る。
+    /// 近い株が混ざっていれば (<see cref="StrainPhaser"/>)、少ない方の株のリードを外して組み直し、外したリードの違う所は別の配列として書く。
     /// </remarks>
     internal static class LongReadAssembler
     {
@@ -75,6 +77,41 @@ namespace Tsugiki.Cores.LongRead
         /// </summary>
         private const int C_端の余りの上限 = 60;
 
+        /// <summary>
+        /// 少ない方の株のリードを外して組み直す回数の上限 (株が 3 つ以上なら 1 回では分かれない)
+        /// </summary>
+        private const int C_組み直しの上限 = 3;
+
+        /// <summary>
+        /// 2 回目より後の組み直しをするのに要る、ブロックの違いの数 (残った数か所の違いで組み直すと、かえって切れることがある)
+        /// </summary>
+        private const int C_組み直しを続ける違いの下限 = 10;
+
+        /// <summary>
+        /// 少数側の配列を磨くときに、違いの外に含める長さ
+        /// </summary>
+        private const int C_少数側の脇 = 500;
+
+        /// <summary>
+        /// 少数側の配列に残す、違いの外の長さ
+        /// </summary>
+        private const int C_少数側に残す脇 = 100;
+
+        /// <summary>
+        /// 少数側の配列を書くのに要る、並ぶリードの深さ
+        /// </summary>
+        private const int C_少数側の深さの下限 = 3;
+
+        /// <summary>
+        /// どちらの株が多いか決まらないとみなす、少数側の割合の下限
+        /// </summary>
+        private const double C_同点の割合 = 0.4D;
+
+        /// <summary>
+        /// 前に書いた少数側と同じとみなす、書いた違いに含まれる違いの割合
+        /// </summary>
+        private const double C_書いた違いの割合 = 0.8D;
+
         #endregion
 
         #region 公開メソッド
@@ -106,11 +143,55 @@ namespace Tsugiki.Cores.LongRead
         }
 
         /// <summary>
-        /// 配列を深さと長さの大きい順に返す
+        /// 配列を深さと長さの大きい順に返し、近い株が混ざっていれば少数側の配列を後ろに足す
         /// </summary>
         /// <param name="p_集まり">リード</param>
         /// <returns>形と相対深さを決めた配列</returns>
         public static List<形を決めた配列> Get_配列群(LongReadSet p_集まり)
+        {
+            var l_結果 = Get_組み上げた配列群(p_集まり);
+            var l_使う集まり = p_集まり;
+            var l_番号群 = Enumerable.Range(0, p_集まり.A_リード群.Count).ToArray();
+            List<int[]> l_外した群 = [];
+            for (var l_回 = 0; l_回 < C_組み直しの上限; l_回++)
+            {
+                List<違いのブロック> l_ブロック群;
+                using (new StageTimer("long read phasing"))
+                {
+                    l_ブロック群 = StrainPhaser.Get_ブロック群(l_使う集まり, l_結果);
+                }
+
+                if (l_回 > 0)
+                {
+                    _ = l_ブロック群.RemoveAll(static x => x.A_位置群.Length < C_組み直しを続ける違いの下限);
+                }
+
+                var l_少数 = Get_少数側のリード(l_ブロック群);
+                if (l_少数.Count == 0)
+                {
+                    break;
+                }
+
+                Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] 株が混ざっているとみて、少ない方の株のリード {l_少数.Count:N0} 本を外して組み直す (違い {l_ブロック群.Sum(static x => x.A_位置群.Length):N0} か所、ブロック {l_ブロック群.Count})"));
+                l_外した群.Add([.. l_少数.Select(x => l_番号群[x])]);
+                l_番号群 = [.. l_番号群.Where((_, x) => !l_少数.Contains(x))];
+                l_使う集まり = p_集まり.Get_一部(l_番号群);
+                l_結果 = Get_組み上げた配列群(l_使う集まり);
+            }
+
+            return l_外した群.Count == 0 ? l_結果 : Get_少数側を足した配列群(p_集まり, l_番号群, l_外した群, l_結果);
+        }
+
+        #endregion
+
+        #region 内部メソッド
+
+        /// <summary>
+        /// リードから配列を組み上げる
+        /// </summary>
+        /// <param name="p_集まり">リード</param>
+        /// <returns>形と相対深さを決めた配列</returns>
+        private static List<形を決めた配列> Get_組み上げた配列群(LongReadSet p_集まり)
         {
             var l_extender = new ContigExtender(p_集まり);
             var l_説明済み = new bool[p_集まり.A_リード群.Count];
@@ -177,9 +258,175 @@ namespace Tsugiki.Cores.LongRead
             return [.. l_印を付けた.Select(x => x.A_混入!.A_Is混入の疑い ? x : Get_塩基を直した配列(p_集まり, x))];
         }
 
-        #endregion
+        /// <summary>
+        /// どれかのブロックで、少ない方の側に寄ったリード
+        /// </summary>
+        /// <remarks>
+        /// 2 つの側の数が近いブロックは、どちらを少ない側にするかを、大きいブロックと共有するリードに合わせる
+        /// (配列やブロックごとに別々に選ぶと、残るリードが株を跨いで入れ替わり、組み直しが切れる)。
+        /// </remarks>
+        /// <param name="p_ブロック群">ブロック</param>
+        /// <returns>リードの番号</returns>
+        private static HashSet<int> Get_少数側のリード(List<違いのブロック> p_ブロック群)
+        {
+            // 同数なら配列の塩基に合う側を残す
+            Dictionary<int, int> l_票 = [];
+            foreach (var l_ブロック in p_ブロック群.OrderByDescending(static x => x.A_票.Count))
+            {
+                var l_符号 = l_ブロック.A_他側の数 <= l_ブロック.A_親側の数 ? -1 : 1;
+                if (Math.Min(l_ブロック.A_親側の数, l_ブロック.A_他側の数) >= C_同点の割合 * (l_ブロック.A_親側の数 + l_ブロック.A_他側の数))
+                {
+                    var l_揃い = l_ブロック.A_票.Sum(x => (long)Math.Sign(l_票.GetValueOrDefault(x.A_リード)) * x.A_差);
+                    l_符号 = l_揃い == 0 ? l_符号 : Math.Sign(l_揃い);
+                }
 
-        #region 内部メソッド
+                foreach (var (l_リード, l_差) in l_ブロック.A_票)
+                {
+                    l_票[l_リード] = l_票.GetValueOrDefault(l_リード) + (l_符号 * l_差);
+                }
+            }
+
+            return [.. l_票.Where(static x => x.Value > 0).Select(static x => x.Key)];
+        }
+
+        /// <summary>
+        /// 外したリードの群ごとに、残ったリードと合わせてブロックを探し直し、もう一方の側のリードで磨いた少数側の配列を後ろに足す
+        /// </summary>
+        /// <param name="p_集まり">すべてのリード</param>
+        /// <param name="p_残り">組み上げに使ったリードの番号</param>
+        /// <param name="p_外した群">組み直しごとに外したリードの番号</param>
+        /// <param name="p_配列群">組み上げた配列</param>
+        /// <returns>少数側を足した配列</returns>
+        private static List<形を決めた配列> Get_少数側を足した配列群(LongReadSet p_集まり, int[] p_残り, List<int[]> p_外した群, List<形を決めた配列> p_配列群)
+        {
+            var l_少数側の数 = new int[p_配列群.Count];
+            var l_割合の合計 = new double[p_配列群.Count];
+            List<形を決めた配列> l_少数側群 = [];
+            var l_書いた違い = p_配列群.Select(static _ => new HashSet<(int, string)>()).ToArray();
+            var l_ブロック番号 = 0;
+            foreach (var l_外した in p_外した群)
+            {
+                var l_合わせた = p_集まり.Get_一部([.. p_残り.Concat(l_外した).Order()]);
+                foreach (var l_ブロック in StrainPhaser.Get_ブロック群(l_合わせた, p_配列群))
+                {
+                    var l_他側 = l_ブロック.A_票.Where(static x => x.A_差 < 0).Select(static x => x.A_リード).ToArray();
+                    var l_他側の長さ = l_他側.Sum(x => (long)l_合わせた.A_リード群[x].Length);
+                    var l_割合 = l_他側の長さ / (double)l_ブロック.A_票.Sum(x => (long)l_合わせた.A_リード群[x.A_リード].Length);
+                    var l_親 = l_ブロック.A_配列番号;
+                    var l_足した = false;
+                    foreach (var (l_配列, l_違い, l_種類) in Get_少数側の配列群(l_合わせた.Get_一部(l_他側), p_配列群[l_親].A_配列, l_ブロック.A_位置群))
+                    {
+                        // 前の組で書いた違いがほとんどなら、同じ株を分け残した分なので書かない
+                        if (l_違い.Count(l_書いた違い[l_親].Contains) >= C_書いた違いの割合 * l_違い.Count)
+                        {
+                            continue;
+                        }
+
+                        l_書いた違い[l_親].UnionWith(l_違い);
+                        l_ブロック番号 += l_足した ? 0 : 1;
+                        var l_印 = new 少数側の印(l_親 + 1, l_違い[0].A_位置 + 1, l_割合, l_種類, A_相のブロック: l_ブロック番号, A_Is同点: l_割合 >= C_同点の割合);
+                        l_少数側群.Add(new 形を決めた配列(l_配列, 配列の形.断片) { A_少数側 = l_印 });
+                        l_少数側の数[l_親]++;
+                        l_足した = true;
+                    }
+
+                    if (l_足した)
+                    {
+                        l_割合の合計[l_親] += l_割合;
+                        Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] ブロック {l_ブロック番号}: 配列 {l_親 + 1} の違い {l_ブロック.A_位置群.Length:N0} か所を、多い方 {l_ブロック.A_親側の数:N0} 本・少ない方 {l_ブロック.A_他側の数:N0} 本に分けた (割合 {l_割合:F3})"));
+                    }
+                }
+            }
+
+            return [.. p_配列群.Select((x, i) => x with { A_少数側の数 = l_少数側の数[i], A_少数側の割合の合計 = l_割合の合計[i] }), .. l_少数側群];
+        }
+
+        /// <summary>
+        /// もう一方の側のリードで、違いのある区間を磨き直した配列を返す
+        /// </summary>
+        /// <param name="p_集まり">もう一方の側のリード</param>
+        /// <param name="p_親">親の配列</param>
+        /// <param name="p_違いの位置">ブロックの違いの位置 (昇順)</param>
+        /// <returns>親と違う配列と、親の上の違い (位置の順) と、違いの種類 (リードが途切れれば分ける)</returns>
+        private static List<(string A_配列, List<(int A_位置, string A_塩基)> A_違い, 泡の種類 A_種類)> Get_少数側の配列群(LongReadSet p_集まり, string p_親, int[] p_違いの位置)
+        {
+            var l_始まり = Math.Max(0, p_違いの位置[0] - C_少数側の脇);
+            var l_終わり = Math.Min(p_親.Length, p_違いの位置[^1] + 1 + C_少数側の脇);
+            var l_区間 = LongSequence.Get_符号列(p_親[l_始まり..l_終わり]);
+            var l_磨いた = Get_磨いた配列(p_集まり, l_区間, p_Is環: false, p_Is端を足す: false);
+
+            // リードの並ぶ深さが足りない所は、親の塩基が残るので除く
+            var l_差分 = new int[l_磨いた.Length + 1];
+            foreach (var l_当たり in p_集まり.Get_当たり群(l_磨いた).SelectMany(Get_主な当たり))
+            {
+                l_差分[l_当たり.A_対象開始]++;
+                l_差分[Math.Min(l_磨いた.Length, l_当たり.A_対象終了)]--;
+            }
+
+            List<(string A_配列, List<(int A_位置, string A_塩基)> A_違い, 泡の種類 A_種類)> l_結果 = [];
+            var l_深さ = 0;
+            var l_から = -1;
+            for (var l_位置 = 0; l_位置 <= l_磨いた.Length; l_位置++)
+            {
+                l_深さ += l_差分[l_位置];
+                if (l_深さ >= C_少数側の深さの下限 && l_位置 < l_磨いた.Length)
+                {
+                    l_から = l_から < 0 ? l_位置 : l_から;
+                    continue;
+                }
+
+                if (l_から >= 0 && l_位置 - l_から >= C_少数側に残す脇)
+                {
+                    var l_直した = Get_塩基を直した配列(p_集まり, new 形を決めた配列(LongSequence.Get_文字列(l_磨いた.AsSpan(l_から, l_位置 - l_から)), 配列の形.断片));
+                    if (Get_違う所(l_区間, LongSequence.Get_符号列(l_直した.A_配列)) is { } l_違い)
+                    {
+                        l_結果.Add((l_直した.A_配列[l_違い.A_から..l_違い.A_まで], [.. l_違い.A_違い.Select(x => (l_始まり + x.A_位置, x.A_塩基))], l_違い.A_種類));
+                    }
+                }
+
+                l_から = -1;
+            }
+
+            return l_結果;
+        }
+
+        /// <summary>
+        /// 親の区間に並べて、違いのある範囲と種類を返す
+        /// </summary>
+        /// <param name="p_親">親の区間</param>
+        /// <param name="p_子">磨き直した配列</param>
+        /// <returns>子の残す範囲、親の区間の上の違いと子の塩基、違いの種類。違いがなければ null</returns>
+        private static (int A_から, int A_まで, List<(int A_位置, string A_塩基)> A_違い, 泡の種類 A_種類)? Get_違う所(byte[] p_親, byte[] p_子)
+        {
+            var l_当たり = new MinimizerIndex(p_親).Get_当たり群(0, Minimizer.Get_目印群(p_子), p_子.Length).FirstOrDefault(static x => !x.A_Is逆);
+            if (l_当たり is null)
+            {
+                return null;
+            }
+
+            var l_並び = ReadAligner.Get_整列(p_親, p_子, l_当たり);
+            List<(int A_位置, string A_塩基)> l_違い = [];
+            var (l_置換の数, l_最初の子, l_最後の子) = (0, 0, 0);
+            for (var l_列 = 0; l_列 + 1 < l_並び.A_位置群.Length; l_列++)
+            {
+                var l_位置 = l_並び.A_対象開始 + l_列;
+                var l_始まり = l_並び.A_位置群[l_列];
+                var l_長さ = l_並び.A_位置群[l_列 + 1] - l_始まり;
+                if (l_長さ == 1 && p_子[l_始まり] == p_親[l_位置])
+                {
+                    continue;
+                }
+
+                l_最初の子 = l_違い.Count == 0 ? l_始まり : l_最初の子;
+                l_違い.Add((l_位置, LongSequence.Get_文字列(p_子.AsSpan(l_始まり, l_長さ))));
+                l_置換の数 += l_長さ == 1 ? 1 : 0;
+                l_最後の子 = l_始まり + l_長さ;
+            }
+
+            return l_違い.Count == 0
+                ? null
+                : (Math.Max(0, l_最初の子 - C_少数側に残す脇), Math.Min(p_子.Length, l_最後の子 + C_少数側に残す脇), l_違い, l_違い.Count == 1 && l_置換の数 == 1 ? 泡の種類.置換 : 泡の種類.その他);
+        }
 
         /// <summary>
         /// 深さの多い順に並べ、相対深さと混入の印を付ける
@@ -295,7 +542,7 @@ namespace Tsugiki.Cores.LongRead
         /// <param name="p_配列">配列</param>
         /// <param name="p_Is環">環か</param>
         /// <returns>当てる対象の配列</returns>
-        private static byte[] Get_当てる対象(byte[] p_配列, bool p_Is環)
+        internal static byte[] Get_当てる対象(byte[] p_配列, bool p_Is環)
         {
             return p_Is環 ? [.. p_配列, .. p_配列.AsSpan(0, Math.Min(p_配列.Length, C_環の足し))] : p_配列;
         }
@@ -305,23 +552,34 @@ namespace Tsugiki.Cores.LongRead
         /// </summary>
         /// <param name="p_当たり群">得点の高い順の当たり</param>
         /// <returns>主な当たり</returns>
-        private static List<ReadMapping> Get_主な当たり(List<ReadMapping> p_当たり群)
+        internal static List<ReadMapping> Get_主な当たり(List<ReadMapping> p_当たり群)
         {
             List<ReadMapping> l_結果 = [];
             foreach (var l_当たり in p_当たり群)
             {
-                var (l_から, l_まで) = Get_元の向きの区間(l_当たり);
-                if (l_結果.All(x =>
-                {
-                    var (l_他から, l_他まで) = Get_元の向きの区間(x);
-                    return Math.Min(l_まで, l_他まで) - Math.Max(l_から, l_他から) < (l_まで - l_から) / 2;
-                }))
+                if (Is重ならない(l_当たり, l_結果))
                 {
                     l_結果.Add(l_当たり);
                 }
             }
 
             return l_結果;
+        }
+
+        /// <summary>
+        /// 当たりが、取った当たりのどれともリードの上で半分より重ならないか
+        /// </summary>
+        /// <param name="p_当たり">当たり</param>
+        /// <param name="p_取った">取った当たり</param>
+        /// <returns>重ならなければ真</returns>
+        internal static bool Is重ならない(ReadMapping p_当たり, List<ReadMapping> p_取った)
+        {
+            var (l_から, l_まで) = Get_元の向きの区間(p_当たり);
+            return p_取った.All(x =>
+            {
+                var (l_他から, l_他まで) = Get_元の向きの区間(x);
+                return Math.Min(l_まで, l_他まで) - Math.Max(l_から, l_他から) < (l_まで - l_から) / 2;
+            });
         }
 
         /// <summary>
@@ -479,11 +737,12 @@ namespace Tsugiki.Cores.LongRead
         /// <param name="p_集まり">リード</param>
         /// <param name="p_配列">磨く前の配列</param>
         /// <param name="p_Is環">環か</param>
+        /// <param name="p_Is端を足す">線状の端を、届いたリードのはみ出しで伸ばすか</param>
         /// <returns>磨いた配列</returns>
-        private static byte[] Get_磨いた配列(LongReadSet p_集まり, byte[] p_配列, bool p_Is環)
+        private static byte[] Get_磨いた配列(LongReadSet p_集まり, byte[] p_配列, bool p_Is環, bool p_Is端を足す = true)
         {
             // 延長はリードのはみ出しが短いと止まるので、線状の端は届いたリードの中央のはみ出しだけ足してから磨く
-            var l_配列 = p_Is環 ? p_配列 : LongSequence.Get_逆相補(Get_右端を足した配列(p_集まり, LongSequence.Get_逆相補(Get_右端を足した配列(p_集まり, p_配列))));
+            var l_配列 = p_Is環 || !p_Is端を足す ? p_配列 : LongSequence.Get_逆相補(Get_右端を足した配列(p_集まり, LongSequence.Get_逆相補(Get_右端を足した配列(p_集まり, p_配列))));
             for (var l_回 = 0; l_回 < C_磨きの回数; l_回++)
             {
                 if (p_Is環)
