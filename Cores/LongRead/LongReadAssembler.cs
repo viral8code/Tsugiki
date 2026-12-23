@@ -133,13 +133,7 @@ namespace Tsugiki.Cores.LongRead
         /// <param name="p_一時ディレクトリ">出力先</param>
         public static void V_組み立て(Parameters p_引数, string p_一時ディレクトリ)
         {
-            LongReadSet l_集まり;
-            using (new StageTimer("long read load"))
-            {
-                l_集まり = new LongReadSet(LongReadLoader.Get_リード群(p_引数.A_長リードのパス), p_引数.A_スレッド数);
-            }
-
-            var l_配列群 = Get_配列群(l_集まり);
+            var l_配列群 = p_引数.A_Isアンプリコンの長いリード ? Get_アンプリコンの配列群(p_引数) : Get_読み込んで組んだ配列群(p_引数);
             if (p_引数.A_ライブラリ群.Count > 0)
             {
                 // 同じ試料の短いリードがあれば、組み上げた配列の塩基だけを直す (繋がり・本数・形は変えない)
@@ -260,6 +254,39 @@ namespace Tsugiki.Cores.LongRead
         #endregion
 
         #region 内部メソッド
+
+        /// <summary>
+        /// 長いリードを読み込んで組み立てる
+        /// </summary>
+        /// <param name="p_引数">実行時引数</param>
+        /// <returns>配列</returns>
+        private static List<形を決めた配列> Get_読み込んで組んだ配列群(Parameters p_引数)
+        {
+            LongReadSet l_集まり;
+            using (new StageTimer("long read load"))
+            {
+                l_集まり = new LongReadSet(LongReadLoader.Get_リード群(p_引数.A_長リードのパス), p_引数.A_スレッド数);
+            }
+
+            return Get_配列群(l_集まり);
+        }
+
+        /// <summary>
+        /// 長いリードを読み込んで、タイル状のアンプリコンとして組み立てる
+        /// </summary>
+        /// <param name="p_引数">実行時引数</param>
+        /// <returns>配列</returns>
+        private static List<形を決めた配列> Get_アンプリコンの配列群(Parameters p_引数)
+        {
+            List<プライマー> l_プライマー群 = p_引数.A_プライマーのパス.Length > 0 ? PrimerReader.Get_プライマー群(p_引数.A_プライマーのパス) : [];
+            List<byte[]> l_リード群;
+            using (new StageTimer("long read load"))
+            {
+                l_リード群 = LongReadLoader.Get_リード群(p_引数.A_長リードのパス, p_長さの下限: AmpliconAssembler.C_リードの長さの下限);
+            }
+
+            return AmpliconAssembler.Get_配列群(l_リード群, l_プライマー群, p_引数.A_スレッド数);
+        }
 
         /// <summary>
         /// リードから配列を組み上げる

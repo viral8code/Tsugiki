@@ -104,6 +104,11 @@ namespace Tsugiki.Models.Foundation
         private string _長リードのパス = string.Empty;
 
         /// <summary>
+        /// プライマーのパス
+        /// </summary>
+        private string _プライマーのパス = string.Empty;
+
+        /// <summary>
         /// シングルエンドのパスの一覧
         /// </summary>
         private List<string> _シングルのパス群 = [];
@@ -197,6 +202,20 @@ namespace Tsugiki.Models.Foundation
             get => this._長リードのパス;
             set => this._長リードのパス = File.Exists(value) ? value : throw new ArgumentException($"Long read's path {value} is not found");
         }
+
+        /// <summary>
+        /// アンプリコンのプライマーのパス (指定がなければ空)
+        /// </summary>
+        public string A_プライマーのパス
+        {
+            get => this._プライマーのパス;
+            set => this._プライマーのパス = File.Exists(value) ? value : throw new ArgumentException($"Primer file {value} is not found");
+        }
+
+        /// <summary>
+        /// 長いリードをタイル状のアンプリコンとして組み立てるか (プライマーか -amp on の指定)
+        /// </summary>
+        public bool A_Isアンプリコンの長いリード => this.A_長リードのパス.Length > 0 && (this.A_プライマーのパス.Length > 0 || this.A_アンプリコン扱い == アンプリコン扱い.常に);
 
         /// <summary>
         /// シングルエンドのライブラリのパス (カンマ区切り)
@@ -560,6 +579,7 @@ namespace Tsugiki.Models.Foundation
                 depth thinning target: {(this.A_間引き深さ == 0UL ? C_間引かない表示 : this.A_間引き深さ.ToString(System.Globalization.CultureInfo.InvariantCulture))}
                 adapter trimming: {Get_アダプター切り名(this.A_アダプター切り)}
                 amplicon: {Get_アンプリコン扱い名(this.A_アンプリコン扱い)}
+                primers: {this.A_プライマーのパス}
                 minor variants: {(this.A_変異の書き方 == 変異の書き方.切る ? Consts.変異の書き方名.切る : Consts.変異の書き方名.通す)}
                 {(this.A_Isオンメモリ ? C_オンメモリのメモリ予算の見出し : C_メモリ予算の見出し)}: {this.A_メモリ予算}
                 {C_メモリ上限の見出し}: {this.A_メモリ上限 ?? C_メモリ上限なしの表示}

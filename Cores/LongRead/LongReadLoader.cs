@@ -68,15 +68,16 @@ namespace Tsugiki.Cores.LongRead
         /// </summary>
         /// <param name="p_パス">FASTQ (gzip 可) のパス</param>
         /// <param name="p_予算">読み込む塩基数の予算</param>
+        /// <param name="p_長さの下限">使うリードの長さの下限</param>
         /// <returns>選んだリード (ファイルの並び順)</returns>
-        public static List<byte[]> Get_リード群(string p_パス, long p_予算 = C_塩基数の予算)
+        public static List<byte[]> Get_リード群(string p_パス, long p_予算 = C_塩基数の予算, int p_長さの下限 = C_長さの下限)
         {
             List<(int A_番号, int A_長さ)> l_候補 = [];
             var l_総数 = 0;
             var l_総塩基数 = 0L;
             foreach (var (_, l_配列, l_品質) in Get_レコード群(p_パス))
             {
-                if (l_配列.Length >= C_長さの下限 && Get_平均品質(l_品質) >= C_平均品質の下限)
+                if (l_配列.Length >= p_長さの下限 && Get_平均品質(l_品質) >= C_平均品質の下限)
                 {
                     l_候補.Add((l_総数, l_配列.Length));
                     l_総塩基数 += l_配列.Length;
@@ -108,7 +109,14 @@ namespace Tsugiki.Cores.LongRead
                 }
             }
 
-            Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] 長いリード {l_総数:N0} 本のうち、長さ {C_長さの下限} bp 以上・平均品質 {C_平均品質の下限} 以上は {l_候補.Count:N0} 本 ({l_総塩基数 / 1e6:F0} Mb)、使うのは {l_結果.Count:N0} 本 ({l_使う塩基数 / 1e6:F0} Mb)"));
+            Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] 長いリード {l_総数:N0} 本のうち、長さ {p_長さの下限} bp 以上・平均品質 {C_平均品質の下限} 以上は {l_候補.Count:N0} 本 ({l_総塩基数 / 1e6:F0} Mb)、使うのは {l_結果.Count:N0} 本 ({l_使う塩基数 / 1e6:F0} Mb)"));
+            if (p_長さの下限 == C_長さの下限 && l_候補.Count < l_総数 / 5)
+            {
+                var l_文 = FormattableString.Invariant($"[Warning] 長さか品質で除いたリードが多い。アンプリコン (ARTIC など) のリードなら {Consts.引数キー.プライマー} か {Consts.引数キー.アンプリコン} {Consts.アダプター切り名.常に} を指定する");
+                Logger.V_出力_そのまま(l_文);
+                Logger.V_出力_画面だけ(l_文);
+            }
+
             return l_結果;
         }
 

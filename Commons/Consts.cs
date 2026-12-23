@@ -179,6 +179,11 @@
             public const string アンプリコン = "-amp";
 
             /// <summary>
+            /// タイル状のアンプリコンのプライマーのパス (-ont と併せて使う)
+            /// </summary>
+            public const string プライマー = "-primers";
+
+            /// <summary>
             /// 少数派の違いの書き方
             /// </summary>
             public const string 変異の書き方 = "-vm";

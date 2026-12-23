@@ -105,6 +105,9 @@ namespace Tsugiki.IO
                         case Consts.引数キー.アンプリコン:
                             l_引数.A_アンプリコン扱い = Get_アンプリコン扱い(p_引数列[l_位置++]);
                             break;
+                        case Consts.引数キー.プライマー:
+                            l_引数.A_プライマーのパス = p_引数列[l_位置++];
+                            break;
                         case Consts.引数キー.変異の書き方:
                             l_引数.A_変異の書き方 = Get_変異の書き方(p_引数列[l_位置++]);
                             break;
@@ -166,6 +169,16 @@ namespace Tsugiki.IO
         /// <returns>相反する理由、なければ null</returns>
         public static string? Get_相反する指定(IReadOnlySet<string> p_指定済み, Parameters p_引数)
         {
+            if (p_引数.A_プライマーのパス.Length > 0 && p_引数.A_長リードのパス.Length == 0)
+            {
+                return $"{Consts.引数キー.プライマー} is only used with {Consts.引数キー.長リードのパス}";
+            }
+
+            if (p_引数.A_プライマーのパス.Length > 0 && p_引数.A_アンプリコン扱い == アンプリコン扱い.しない)
+            {
+                return $"{Consts.引数キー.プライマー} cannot be used with {Consts.引数キー.アンプリコン} {Consts.アダプター切り名.しない}";
+            }
+
             if (p_指定済み.Contains(Consts.引数キー.オンメモリ) && p_指定済み.Contains(Consts.引数キー.メモリ予算))
             {
                 return $"{Consts.引数キー.オンメモリ} and {Consts.引数キー.メモリ予算} cannot be used together: {Consts.引数キー.オンメモリ} keeps every k-mer counting run in memory, so the budget would only set the size of each counting pass and would not cap total memory";
