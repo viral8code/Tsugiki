@@ -40,7 +40,7 @@
 
 ### 進め方
 
-- Tsumiki の `CLAUDE.md` (Tsumiki のリポジトリの直下にあり、git の管理外) を参考にする (viral「CLAUDE.mdはTsumikiの方を参考にして」)
+- このリポジトリ直下の `CLAUDE.md` (git の管理外。Tsumiki のものを Tsugiki に合わせて直した) に従う
 - 判断は基本的に任されている。迷う判断は助手 (Advisor) ではなく viral に訊く (2026-12-22 から)
 - 採否と公開の最終の決着は viral。文献の調査も viral という分担は Kibako に倣ったもので、viral に直接は確かめていない
 
@@ -86,7 +86,7 @@ dotnet test Tsugiki.Tests/Tsugiki.Tests.csproj -c Release
 
 リード、ビルド、結果は、このリポジトリ直下の `local-data/` (git の管理外) に Tsumiki と同じ形で置きます。流し方と片付けは `Tsugiki/01_ルール/Tsugiki 置き場の決まり.md`、論文の頼み方は `Tsugiki/01_ルール/Tsugiki 論文は論文管理のセッションに頼む.md` にあります。
 
-これまで push の前に確かめてきたこと (合格の線は正式には決まっていません):
+合格の線と評価の組は、保管庫の `Tsugiki/06_作業/Tsugiki plan.md` にあります。これまで push の前に確かめてきたこと:
 
 - テストが全件通り、警告が 0
 - 公開データを直す前と後で組み、狙っていない試料の本体の配列が同じ (md5)
