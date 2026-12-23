@@ -175,6 +175,8 @@ namespace Tsugiki.Cores.LongRead
             var l_使う集まり = p_集まり;
             var l_番号群 = Enumerable.Range(0, p_集まり.A_リード群.Count).ToArray();
             List<int[]> l_外した群 = [];
+            // 組み直すと無くなる、少ない株のリードでできた配列 (そのまま書き出す)
+            List<形を決めた配列> l_残した配列群 = [];
             for (var l_回 = 0; l_回 < C_組み直しの上限; l_回++)
             {
                 List<違いのブロック> l_ブロック群;
@@ -198,13 +200,14 @@ namespace Tsugiki.Cores.LongRead
                 int[] l_残す番号群 = [.. l_番号群.Where((_, x) => !l_少数.Contains(x))];
                 var l_残す集まり = p_集まり.Get_一部(l_残す番号群);
                 var l_組み直した = Get_組み上げた配列群(l_残す集まり);
-                if (!Is配列が残る(l_結果, l_組み直した))
+                if (!Is配列が残る(l_使う集まり, l_結果, l_組み直した, l_少数, out var l_無くなる配列群))
                 {
                     // 深さの少ない別の種の配列に違いが見つかると、少ないリードを外しただけでその配列が組めなくなることがある
                     Logger.V_出力_そのまま("[Info] 組み直すと配列が失われるので、組み直さない");
                     break;
                 }
 
+                l_残した配列群.AddRange(l_無くなる配列群);
                 l_外した群.Add([.. l_少数.Select(x => l_番号群[x])]);
                 l_番号群 = l_残す番号群;
                 l_使う集まり = l_残す集まり;
@@ -229,9 +232,10 @@ namespace Tsugiki.Cores.LongRead
                     int[] l_残す番号群 = [.. l_番号群.Where(x => !l_少数.Contains(x))];
                     var l_残す集まり = p_集まり.Get_一部(l_残す番号群);
                     var l_組み直した = Get_組み上げた配列群(l_残す集まり);
-                    if (l_組み直した is [{ A_形: not 配列の形.断片 }, ..] && Is配列が残る(l_結果, l_組み直した))
+                    if (l_組み直した is [{ A_形: not 配列の形.断片 }, ..] && Is配列が残る(p_集まり, l_結果, l_組み直した, l_少数, out var l_無くなる配列群))
                     {
                         Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] 分け残した少ない方の株のリード {l_分け残し.Length:N0} 本を外すと本体が閉じるので、組み直した方を使う"));
+                        l_残した配列群.AddRange(l_無くなる配列群);
                         // 同じ株の残りなので、最初に外した群に入れる
                         l_外した群[0] = [.. l_外した群[0].Concat(l_分け残し).Order()];
                         l_番号群 = l_残す番号群;
@@ -242,7 +246,15 @@ namespace Tsugiki.Cores.LongRead
             }
 
             l_結果 = Get_磨き直した配列群(l_使う集まり, l_結果);
-            return l_外した群.Count == 0 ? l_結果 : Get_少数側を足した配列群(p_集まり, l_番号群, l_外した群, l_結果);
+            if (l_外した群.Count == 0)
+            {
+                return l_結果;
+            }
+
+            // 残した配列は、本体の配列の後ろ、少数側の配列の前に書く
+            var l_足した配列群 = Get_少数側を足した配列群(p_集まり, l_番号群, l_外した群, l_結果);
+            l_足した配列群.InsertRange(l_結果.Count, l_残した配列群.Select((x, i) => x with { A_混入 = x.A_混入! with { A_成分番号 = l_結果.Count + i + 1 } }));
+            return l_足した配列群;
         }
 
         #endregion
@@ -828,14 +840,44 @@ namespace Tsugiki.Cores.LongRead
         /// <summary>
         /// 混入を疑わない配列がどれも、組み直した配列に含まれるか
         /// </summary>
+        /// <remarks>
+        /// 本体 (先頭) 以外の配列で、そのリードの半分より多くが外す少ない株のリードのものは、無くなってよい (呼んだ側がそのまま書き出す)。
+        /// 2 つの株で並びの違う所は少ない株だけの短い配列になることがあり、これが組めないからと分けるのをやめると本体が切れたままになる。
+        /// </remarks>
+        /// <param name="p_集まり">組み直す前の配列を作ったリード</param>
         /// <param name="p_前">組み直す前の配列</param>
         /// <param name="p_後">組み直した配列</param>
-        /// <returns>どれも半分以上が含まれれば真</returns>
-        private static bool Is配列が残る(List<形を決めた配列> p_前, List<形を決めた配列> p_後)
+        /// <param name="p_外すリード">外す少ない株のリードの、p_集まり の中の番号</param>
+        /// <param name="p_無くなる配列群">組み直した配列に含まれない、少ない株の配列</param>
+        /// <returns>少ない株の配列のほかは、どれも半分以上が含まれれば真</returns>
+        private static bool Is配列が残る(LongReadSet p_集まり, List<形を決めた配列> p_前, List<形を決めた配列> p_後, HashSet<int> p_外すリード, out List<形を決めた配列> p_無くなる配列群)
         {
+            p_無くなる配列群 = [];
             var l_後 = p_後.Select(static x => (x, 0D)).ToList();
-            return p_前.Where(static x => x.A_混入 is not { A_Is混入の疑い: true })
-                .All(x => Is既出(LongSequence.Get_符号列(x.A_配列), l_後, C_残るとみなす割合));
+            List<ReadMapping>[]? l_当たり群 = null;
+            for (var l_番号 = 0; l_番号 < p_前.Count; l_番号++)
+            {
+                if (p_前[l_番号].A_混入 is { A_Is混入の疑い: true } || Is既出(LongSequence.Get_符号列(p_前[l_番号].A_配列), l_後, C_残るとみなす割合))
+                {
+                    continue;
+                }
+
+                if (l_番号 == 0)
+                {
+                    return false;
+                }
+
+                l_当たり群 ??= Get_割り当てた当たり群(p_集まり, p_前).A_当たり群;
+                var l_リード = l_当たり群[l_番号].Select(static x => x.A_リード).Distinct().ToList();
+                if (2 * l_リード.Count(p_外すリード.Contains) <= l_リード.Count)
+                {
+                    return false;
+                }
+
+                p_無くなる配列群.Add(p_前[l_番号]);
+            }
+
+            return true;
         }
 
         /// <summary>
