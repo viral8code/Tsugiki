@@ -84,6 +84,8 @@ dotnet test Tsugiki.Tests/Tsugiki.Tests.csproj -c Release
 
 検証用の台本は、このリポジトリではなく Obsidian の保管庫 (`viral8code/Obsidian`) の `Tsugiki/90_道具/` にあります。使い方は `Tsugiki 道具の索引.md`、公開データの一覧は `Tsugiki/04_データ/Tsugiki 検証に使う公開データ.md` です。
 
+リード、ビルド、結果は、このリポジトリ直下の `local-data/` (git の管理外) に Tsumiki と同じ形で置きます。流し方と片付けは `Tsugiki/01_ルール/Tsugiki 置き場の決まり.md`、論文の頼み方は `Tsugiki/01_ルール/Tsugiki 論文は論文管理のセッションに頼む.md` にあります。
+
 これまで push の前に確かめてきたこと (合格の線は正式には決まっていません):
 
 - テストが全件通り、警告が 0
