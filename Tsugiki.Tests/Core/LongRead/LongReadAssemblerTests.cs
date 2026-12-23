@@ -242,6 +242,48 @@ namespace Tsugiki.Tests.Core.LongRead
             Assert.True(Is回転で一致(l_種B, l_結果[1].A_配列));
         }
 
+        // 10 本のリードで組んだ少ない株の配列が、組み直した後に無くなる場面
+        [Theory]
+        // リードの半分より多くが外すリード: 無くなってよく、残して書く配列として返る
+        [InlineData(6, true, false, true, 1)]
+        // ちょうど半分や、外すリードがない配列は失えない
+        [InlineData(5, true, false, false, 0)]
+        [InlineData(0, true, false, false, 0)]
+        // 本体は、外すリードの配列だけが残っても失えない
+        [InlineData(10, false, false, false, 0)]
+        // 混入を疑う配列は、無くなっても数えない
+        [InlineData(0, true, true, true, 0)]
+        public void 外すリードが過半の配列だけは組み直しで無くなってよい(int p_外す本数, bool p_Is本体が残る, bool p_Is混入の疑い, bool p_期待, int p_無くなる数)
+        {
+            const int C_株ごとの本数 = 10;
+            var l_本体 = Get_乱数の配列(8000, 61);
+            var l_少ない株 = Get_乱数の配列(3000, 62);
+            var l_乱数 = new Random(63);
+            List<byte[]> l_リード群 = [];
+            foreach (var l_配列 in new[] { l_本体, l_少ない株 })
+            {
+                for (var l_番 = 0; l_番 < C_株ごとの本数; l_番++)
+                {
+                    var l_片 = l_配列.Substring(l_乱数.Next(l_配列.Length - 2000), 2000);
+                    l_リード群.Add(Get_リード(l_番 % 2 == 0 ? l_片 : Get_逆相補(l_片), l_乱数));
+                }
+            }
+
+            var l_本体の配列 = new 形を決めた配列(l_本体, 配列の形.断片) { A_混入 = new 混入の判定(1, 1D, false) };
+            var l_少ない株の配列 = new 形を決めた配列(l_少ない株, 配列の形.断片) { A_混入 = new 混入の判定(2, 0.3D, p_Is混入の疑い) };
+
+            var l_Is残る = LongReadAssembler.Is配列が残る(
+                new LongReadSet(l_リード群, 2),
+                [l_本体の配列, l_少ない株の配列],
+                [p_Is本体が残る ? l_本体の配列 : l_少ない株の配列],
+                [.. Enumerable.Range(C_株ごとの本数, p_外す本数)],
+                out var l_無くなる配列群);
+
+            Assert.Equal(p_期待, l_Is残る);
+            Assert.Equal(p_無くなる数, l_無くなる配列群.Count);
+            Assert.All(l_無くなる配列群, x => Assert.Same(l_少ない株の配列, x));
+        }
+
         // 列の塩基を、順鎖と逆鎖それぞれ「塩基と本数」で指定する
         [Theory]
         // 順鎖の多数が G を A と読み、逆鎖は G: G にする

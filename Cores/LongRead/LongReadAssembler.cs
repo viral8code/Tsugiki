@@ -877,7 +877,7 @@ namespace Tsugiki.Cores.LongRead
         /// <param name="p_外すリード">外す少ない株のリードの、p_集まり の中の番号</param>
         /// <param name="p_無くなる配列群">組み直した配列に含まれない、少ない株の配列</param>
         /// <returns>少ない株の配列のほかは、どれも半分以上が含まれれば真</returns>
-        private static bool Is配列が残る(LongReadSet p_集まり, List<形を決めた配列> p_前, List<形を決めた配列> p_後, HashSet<int> p_外すリード, out List<形を決めた配列> p_無くなる配列群)
+        internal static bool Is配列が残る(LongReadSet p_集まり, List<形を決めた配列> p_前, List<形を決めた配列> p_後, HashSet<int> p_外すリード, out List<形を決めた配列> p_無くなる配列群)
         {
             p_無くなる配列群 = [];
             var l_後 = p_後.Select(static x => (x, 0D)).ToList();
