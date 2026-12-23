@@ -29,6 +29,11 @@
         public int A_折り返し数 { get; init; }
 
         /// <summary>
+        /// 配列に付いていて刈った、先が別の所の写しの枝 (サブゲノム RNA の継ぎ目や PCR のキメラ) の数
+        /// </summary>
+        public int A_渡りの枝の数 { get; init; }
+
+        /// <summary>
         /// 配列の中で、カットオフに届かない浅い k-mer で埋めた隙間の数
         /// </summary>
         public int A_埋めた数 { get; init; }
