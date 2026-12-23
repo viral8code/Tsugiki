@@ -48,6 +48,16 @@ namespace Tsugiki.Cores.LongRead
         private const int C_種の試行の上限 = 300;
 
         /// <summary>
+        /// 組み直しの後も配列が残っているとみなすのに要る、組み直した配列に含まれる割合
+        /// </summary>
+        private const double C_残るとみなす割合 = 0.5D;
+
+        /// <summary>
+        /// 磨き直しで、深い方の配列と区別できないとみなす当たりの得点の割合
+        /// </summary>
+        private const double C_区別できない得点の割合 = 0.99D;
+
+        /// <summary>
         /// 通して読んだとみなす、位置の前後の長さ
         /// </summary>
         private const int C_通しの余白 = 200;
@@ -185,10 +195,20 @@ namespace Tsugiki.Cores.LongRead
                 }
 
                 Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] 株が混ざっているとみて、少ない方の株のリード {l_少数.Count:N0} 本を外して組み直す (違い {l_ブロック群.Sum(static x => x.A_位置群.Length):N0} か所、ブロック {l_ブロック群.Count})"));
+                int[] l_残す番号群 = [.. l_番号群.Where((_, x) => !l_少数.Contains(x))];
+                var l_残す集まり = p_集まり.Get_一部(l_残す番号群);
+                var l_組み直した = Get_組み上げた配列群(l_残す集まり);
+                if (!Is配列が残る(l_結果, l_組み直した))
+                {
+                    // 深さの少ない別の種の配列に違いが見つかると、少ないリードを外しただけでその配列が組めなくなることがある
+                    Logger.V_出力_そのまま("[Info] 組み直すと配列が失われるので、組み直さない");
+                    break;
+                }
+
                 l_外した群.Add([.. l_少数.Select(x => l_番号群[x])]);
-                l_番号群 = [.. l_番号群.Where((_, x) => !l_少数.Contains(x))];
-                l_使う集まり = p_集まり.Get_一部(l_番号群);
-                l_結果 = Get_組み上げた配列群(l_使う集まり);
+                l_番号群 = l_残す番号群;
+                l_使う集まり = l_残す集まり;
+                l_結果 = l_組み直した;
             }
 
             l_結果 = Get_磨き直した配列群(l_使う集まり, l_結果);
@@ -275,9 +295,10 @@ namespace Tsugiki.Cores.LongRead
         /// リードの同じ部分を、いちばんよく当たる配列だけに割り当てる (継ぎ目を跨ぐリードは両方の配列に入る)
         /// </summary>
         /// <param name="p_集まり">リード</param>
-        /// <param name="p_配列群">組み上げた配列</param>
+        /// <param name="p_配列群">組み上げた配列 (深さと長さの大きい順)</param>
+        /// <param name="p_区別できない割合">前の配列の当たりの得点がこの割合以上なら、前の配列に割り当てる (1 なら同点だけ)</param>
         /// <returns>配列ごとの当てる対象と、割り当てた当たり</returns>
-        internal static (byte[][] A_対象群, List<ReadMapping>[] A_当たり群) Get_割り当てた当たり群(LongReadSet p_集まり, IReadOnlyList<形を決めた配列> p_配列群)
+        internal static (byte[][] A_対象群, List<ReadMapping>[] A_当たり群) Get_割り当てた当たり群(LongReadSet p_集まり, IReadOnlyList<形を決めた配列> p_配列群, double p_区別できない割合 = 1D)
         {
             var l_対象群 = new byte[p_配列群.Count][];
             var l_当たり群 = new List<ReadMapping>[p_配列群.Count][];
@@ -299,11 +320,19 @@ namespace Tsugiki.Cores.LongRead
                 List<ReadMapping> l_取った = [];
                 foreach (var (l_番号, l_当たり) in l_候補.OrderByDescending(static x => x.A_当たり.A_得点).ThenBy(static x => x.A_配列))
                 {
-                    if (Is重ならない(l_当たり, l_取った))
+                    if (!Is重ならない(l_当たり, l_取った))
                     {
-                        l_取った.Add(l_当たり);
-                        l_使う[l_番号].Add(l_当たり);
+                        continue;
                     }
+
+                    // 得点が僅かに低いだけの前の (深い) 配列の当たりがあれば、そちらに割り当てる
+                    var (l_先, l_先の当たり) = l_候補
+                        .Where(x => x.A_配列 < l_番号 && x.A_当たり.A_得点 >= p_区別できない割合 * l_当たり.A_得点
+                            && !Is重ならない(x.A_当たり, [l_当たり]) && Is重ならない(x.A_当たり, l_取った))
+                        .OrderBy(static x => x.A_配列).ThenByDescending(static x => x.A_当たり.A_得点)
+                        .DefaultIfEmpty((l_番号, l_当たり)).First();
+                    l_取った.Add(l_先の当たり);
+                    l_使う[l_先].Add(l_先の当たり);
                 }
             }
 
@@ -315,6 +344,8 @@ namespace Tsugiki.Cores.LongRead
         /// </summary>
         /// <remarks>
         /// 似た区間を持つ別の種が混ざると、深い方の種のリードが浅い方の配列の塩基を書き換えるため。
+        /// 浅い方の配列のその区間は深い種の塩基になっていることがあり、深い種のリードがどちらにもほぼ同じに当たるので、
+        /// 得点の差が僅かなら深い方に割り当てる (塩基 1 つの違いで、割り当てがまとめて入れ替わらないように)。
         /// 株を分けた後に行う (株の混ざった途中の配列どうしでリードを取り合うと、分け方が変わる)。
         /// </remarks>
         /// <param name="p_集まり">組み上げに使ったリード</param>
@@ -322,7 +353,7 @@ namespace Tsugiki.Cores.LongRead
         /// <returns>磨き直した配列 (混入を疑う配列はそのまま)</returns>
         private static List<形を決めた配列> Get_磨き直した配列群(LongReadSet p_集まり, List<形を決めた配列> p_配列群)
         {
-            var (l_対象群, l_当たり群) = Get_割り当てた当たり群(p_集まり, p_配列群);
+            var (l_対象群, l_当たり群) = Get_割り当てた当たり群(p_集まり, p_配列群, C_区別できない得点の割合);
             return [.. p_配列群.Select((x, i) =>
             {
                 if (x.A_混入 is { A_Is混入の疑い: true })
@@ -765,19 +796,33 @@ namespace Tsugiki.Cores.LongRead
         }
 
         /// <summary>
+        /// 混入を疑わない配列がどれも、組み直した配列に含まれるか
+        /// </summary>
+        /// <param name="p_前">組み直す前の配列</param>
+        /// <param name="p_後">組み直した配列</param>
+        /// <returns>どれも半分以上が含まれれば真</returns>
+        private static bool Is配列が残る(List<形を決めた配列> p_前, List<形を決めた配列> p_後)
+        {
+            var l_後 = p_後.Select(static x => (x, 0D)).ToList();
+            return p_前.Where(static x => x.A_混入 is not { A_Is混入の疑い: true })
+                .All(x => Is既出(LongSequence.Get_符号列(x.A_配列), l_後, C_残るとみなす割合));
+        }
+
+        /// <summary>
         /// 既に作った配列にほぼ含まれるか
         /// </summary>
         /// <param name="p_配列">配列</param>
         /// <param name="p_結果">既に作った配列</param>
-        /// <returns>8 割以上が揃えば真</returns>
-        private static bool Is既出(byte[] p_配列, List<(形を決めた配列 A_配列, double A_深さ)> p_結果)
+        /// <param name="p_割合">含まれるとみなす、揃う部分の割合</param>
+        /// <returns>割合以上が揃えば真</returns>
+        private static bool Is既出(byte[] p_配列, List<(形を決めた配列 A_配列, double A_深さ)> p_結果, double p_割合 = 0.8D)
         {
             var l_目印 = Minimizer.Get_目印群(p_配列);
             return p_結果.Any(x =>
             {
                 var l_索引 = new MinimizerIndex(LongSequence.Get_符号列(x.A_配列.A_配列));
                 var l_当たり = l_索引.Get_当たり群(0, l_目印, p_配列.Length);
-                return Get_主な当たり(l_当たり).Sum(static y => y.A_リード終了 - y.A_リード開始) >= 0.8D * p_配列.Length;
+                return Get_主な当たり(l_当たり).Sum(static y => y.A_リード終了 - y.A_リード開始) >= p_割合 * p_配列.Length;
             });
         }
 

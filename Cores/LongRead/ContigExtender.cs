@@ -84,6 +84,16 @@
         private const int C_重なりの下限 = 3000;
 
         /// <summary>
+        /// 環の周長を先頭の近くで取り直すときに、末尾の端で決めた周長とのずれを認める幅
+        /// </summary>
+        private const int C_周長のずれの上限 = 500;
+
+        /// <summary>
+        /// 先頭で測った周長を使うのに要る、末尾の端で決めた周長との食い違いの下限 (これ以下の挿入と欠失は磨きで直せる)
+        /// </summary>
+        private const int C_周長の食い違いの下限 = 30;
+
+        /// <summary>
         /// 重なりを探す先頭の長さ
         /// </summary>
         private const int C_先頭の長さ = 40000;
@@ -262,7 +272,7 @@
         /// </summary>
         /// <param name="p_配列">配列</param>
         /// <returns>1 周、閉じていなければ null</returns>
-        private static byte[]? Get_閉じた環(byte[] p_配列)
+        internal static byte[]? Get_閉じた環(byte[] p_配列)
         {
             var l_長さ = p_配列.Length;
             var l_下限 = Math.Max(1000, Math.Min(C_重なりの下限, l_長さ / 3));
@@ -293,7 +303,85 @@
             var l_確かめ = new MinimizerIndex(p_配列.AsSpan(0, Math.Min(l_周長, l_重なり.Length + C_端の余裕)));
             var l_揃う長さ = l_確かめ.Get_当たり群(0, Minimizer.Get_目印群(l_重なり), l_重なり.Length)
                 .Where(static x => !x.A_Is逆).Sum(static x => x.A_リード終了 - x.A_リード開始);
-            return l_揃う長さ >= 0.8D * l_重なり.Length ? p_配列[..l_周長] : null;
+            return l_揃う長さ >= 0.8D * l_重なり.Length ? p_配列[..Get_先頭で測った周長(p_配列, l_周長)] : null;
+        }
+
+        /// <summary>
+        /// 重なりを先頭に当て直して、先頭の 1 塩基目が次に現れる位置 (周長) を測る
+        /// </summary>
+        /// <remarks>
+        /// 延ばした配列はリードの読みのままなので、先頭の側と末尾の側で挿入と欠失の偏りが違う。
+        /// 末尾の端の目印で測った周長で先頭から切ると、その間の偏りの差だけ閉じ目が二重になったり欠けたりする
+        /// (磨きでは直せない長さになる)。切る位置は先頭なので、先頭の目印から 1 塩基目まで並べて遡った位置を周長にする。
+        /// 食い違いが小さければ磨きで直るので、元の周長のままにする (切る位置が数塩基動くだけで、磨きの区切りが変わって結果が揺れる)。
+        /// </remarks>
+        /// <param name="p_配列">末尾が先頭に重なる配列</param>
+        /// <param name="p_周長">末尾の端の目印で測った周長</param>
+        /// <returns>先頭の 1 塩基目が次に現れる位置、当たりがないか元の周長との食い違いが小さければ元の周長</returns>
+        private static int Get_先頭で測った周長(byte[] p_配列, int p_周長)
+        {
+            var l_始点 = Math.Max(1, p_周長 - C_周長のずれの上限);
+            var l_重なり = p_配列.AsSpan(l_始点);
+            var l_索引 = new MinimizerIndex(p_配列.AsSpan(0, Math.Min(p_周長, l_重なり.Length)));
+            var l_当たり = l_索引.Get_当たり群(0, Minimizer.Get_目印群(l_重なり), l_重なり.Length)
+                .Where(x => !x.A_Is逆 && Math.Abs(l_始点 + x.A_リード開始 - x.A_対象開始 - p_周長) <= C_周長のずれの上限)
+                .MinBy(static x => x.A_対象開始);
+            if (l_当たり is null || l_当たり.A_対象開始 > C_端の余裕)
+            {
+                return p_周長;
+            }
+
+            // 目印 1 つの偶然の一致に引かれないよう、並びの 3 つ目の目印から遡る
+            var l_番 = Math.Min(2, l_当たり.A_対象位置群.Length - 1);
+            var l_先頭の位置 = l_当たり.A_対象位置群[l_番];
+            var l_後の位置 = l_始点 + l_当たり.A_リード位置群[l_番];
+            var l_測った周長 = l_後の位置 - Get_遡る長さ(p_配列.AsSpan(0, l_先頭の位置), p_配列.AsSpan(0, l_後の位置));
+            return Math.Abs(l_測った周長 - p_周長) <= C_周長の食い違いの下限 ? p_周長 : l_測った周長;
+        }
+
+        /// <summary>
+        /// 先頭の列が、後ろの列の末尾のどれだけの長さに当たるか (得点が最大の長さ、同じなら先頭の列の長さに近い方)
+        /// </summary>
+        /// <remarks>
+        /// 一致を 1、置換・挿入・欠失を -1 とする。編集距離だけでは、先頭の数塩基を置換に数える並びが挿入の並びと同点になり、
+        /// 一致の少ない方を取ることがあるため。
+        /// </remarks>
+        /// <param name="p_先頭">全体を当てる列</param>
+        /// <param name="p_後">末尾を当てる列</param>
+        /// <returns>当たる末尾の長さ</returns>
+        private static int Get_遡る長さ(ReadOnlySpan<byte> p_先頭, ReadOnlySpan<byte> p_後)
+        {
+            var l_n = p_先頭.Length;
+            var l_m = Math.Min(p_後.Length, l_n + (l_n / 2) + 20);
+
+            // 両方とも末尾から並べる (行が後ろの列の末尾の長さ)
+            var l_行 = new int[l_n + 1];
+            for (var l_i = 0; l_i <= l_n; l_i++)
+            {
+                l_行[l_i] = -l_i;
+            }
+
+            var l_最良 = l_行[l_n];
+            var l_最良の長さ = 0;
+            for (var l_j = 1; l_j <= l_m; l_j++)
+            {
+                var l_斜め = l_行[0];
+                l_行[0] = -l_j;
+                for (var l_i = 1; l_i <= l_n; l_i++)
+                {
+                    var l_値 = Math.Max(l_斜め + (p_先頭[l_n - l_i] == p_後[p_後.Length - l_j] ? 1 : -1), Math.Max(l_行[l_i], l_行[l_i - 1]) - 1);
+                    l_斜め = l_行[l_i];
+                    l_行[l_i] = l_値;
+                }
+
+                if (l_行[l_n] > l_最良 || (l_行[l_n] == l_最良 && Math.Abs(l_j - l_n) < Math.Abs(l_最良の長さ - l_n)))
+                {
+                    l_最良 = l_行[l_n];
+                    l_最良の長さ = l_j;
+                }
+            }
+
+            return l_最良の長さ;
         }
 
         #endregion

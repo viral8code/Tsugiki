@@ -81,6 +81,37 @@ namespace Tsugiki.Tests.Core.LongRead
             Assert.True(l_配列.A_配列 == l_ゲノム || l_配列.A_配列 == Get_逆相補(l_ゲノム));
         }
 
+        // 先頭の側と末尾の側で、挿入と欠失の偏りが違う延ばした配列 (どちらが多くても周長は 1 周ぶんになる)
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void 読みの偏りが先頭と末尾で違っても閉じ目を二重にも欠けにもしない(bool p_Is先頭が欠ける)
+        {
+            var l_ゲノム = Get_乱数の配列(C_ゲノムの長さ, 51);
+            var l_先頭の側 = p_Is先頭が欠ける ? Get_欠失を混ぜた配列(l_ゲノム[..6000]) : Get_挿入を混ぜた配列(l_ゲノム[..6000]);
+            var l_末尾の側 = p_Is先頭が欠ける ? Get_挿入を混ぜた配列(l_ゲノム[..6000]) : Get_欠失を混ぜた配列(l_ゲノム[..6000]);
+            var l_一周 = l_先頭の側 + l_ゲノム[6000..];
+
+            var l_環 = ContigExtender.Get_閉じた環(LongSequence.Get_符号列(l_一周 + l_末尾の側));
+
+            Assert.NotNull(l_環);
+            Assert.InRange(l_環.Length, l_一周.Length - 5, l_一周.Length + 5);
+        }
+
+        // 読みの偏りに加えて、重なりの目印より手前 (先頭の近く) で末尾の側にだけ挿入がある延ばした配列
+        [Fact]
+        public void 重なりの先頭の近くに挿入があっても先頭から測る()
+        {
+            var l_ゲノム = Get_乱数の配列(C_ゲノムの長さ, 52);
+            var l_一周 = Get_挿入を混ぜた配列(l_ゲノム[..6000]) + l_ゲノム[6000..];
+            var l_末尾の側 = l_ゲノム[..8] + "GAT" + l_ゲノム[8..6000];
+
+            var l_環 = ContigExtender.Get_閉じた環(LongSequence.Get_符号列(l_一周 + l_末尾の側));
+
+            Assert.NotNull(l_環);
+            Assert.InRange(l_環.Length, l_一周.Length - 2, l_一周.Length + 2);
+        }
+
         [Fact]
         public void 目印は逆相補でも同じ値になる()
         {
@@ -307,6 +338,26 @@ namespace Tsugiki.Tests.Core.LongRead
         {
             var l_乱数 = new Random(p_種);
             return string.Concat(Enumerable.Range(0, p_長さ).Select(_ => "ACGT"[l_乱数.Next(4)]));
+        }
+
+        /// <summary>
+        /// 100 塩基ごとに 1 塩基を除いた配列
+        /// </summary>
+        /// <param name="p_配列">配列</param>
+        /// <returns>除いた配列</returns>
+        private static string Get_欠失を混ぜた配列(string p_配列)
+        {
+            return string.Concat(p_配列.Where(static (_, x) => x % 100 != 99));
+        }
+
+        /// <summary>
+        /// 100 塩基ごとに 1 塩基を足した配列
+        /// </summary>
+        /// <param name="p_配列">配列</param>
+        /// <returns>足した配列</returns>
+        private static string Get_挿入を混ぜた配列(string p_配列)
+        {
+            return string.Concat(p_配列.Select(static (c, x) => x % 100 == 99 ? $"{c}A" : $"{c}"));
         }
 
         /// <summary>
