@@ -152,8 +152,9 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <param name="p_折り返し">刈った折り返しの枝の、分岐点の向こうの道の頭 (どの配列に付いていたかを数えるため)</param>
         /// <param name="p_ライブラリ群">間引く前のリードのライブラリ (渡せば、切ったまま残すはずの等長の泡を、連鎖で株ごとにまとめて通す。多数側を通すときだけ)</param>
         /// <param name="p_Is継ぎ目を繋ぐ">真なら、k-1 塩基より短く重なる行き止まりの端どうし (タイル状のアンプリコンの継ぎ目) を繋ぐ</param>
+        /// <param name="p_埋めた道">渡せば、カットオフに届かない隙間を埋めた道をここに足す (どの配列に入ったかを数えるため)</param>
         /// <returns>枝を刈り泡を片付けた後の unitig 群 (序数順)</returns>
-        public static List<string> Get_先端を刈ったunitig群(TrustedKmerIndex p_索引, OriginalDepthMeter p_深さ計, bool p_Is多数側を通す, out List<潰した泡> p_潰した泡, out List<変異の泡> p_変異, out List<string> p_折り返し, IReadOnlyList<(string A_順リード, string A_逆リード)>? p_ライブラリ群 = null, bool p_Is継ぎ目を繋ぐ = false)
+        public static List<string> Get_先端を刈ったunitig群(TrustedKmerIndex p_索引, OriginalDepthMeter p_深さ計, bool p_Is多数側を通す, out List<潰した泡> p_潰した泡, out List<変異の泡> p_変異, out List<string> p_折り返し, IReadOnlyList<(string A_順リード, string A_逆リード)>? p_ライブラリ群 = null, bool p_Is継ぎ目を繋ぐ = false, List<string>? p_埋めた道 = null)
         {
             var l_unitig群 = UnitigBuilder.Get_unitig群(p_索引);
             p_潰した泡 = [];
@@ -314,6 +315,25 @@ namespace Tsugiki.Cores.UnitigBuilding
                 {
                     Logger.V_出力(メッセージID.少数派の断片を移した, l_枝, l_小片);
                     l_unitig群 = UnitigBuilder.Get_unitig群(p_索引);
+                }
+
+                // 残った行き止まりのうち、元のリードはあるのにカットオフに届かない所は、控えの k-mer で埋めて繋ぐ
+                using (new StageTimer("fill gaps"))
+                {
+                    var l_埋める道 = GapFiller.Get_埋める道(l_unitig群, p_索引, p_深さ計, p_Is継ぎ目を繋ぐ);
+                    if (l_埋める道.Count > 0)
+                    {
+                        GapFiller.V_埋める(p_索引, l_埋める道);
+                        p_埋めた道?.AddRange(l_埋める道.Select(static x => x.A_道));
+                        l_unitig群 = UnitigBuilder.Get_unitig群(p_索引);
+                    }
+
+                    var l_延ばした道 = p_Is継ぎ目を繋ぐ ? GapFiller.V_延ばして繋ぐ(l_unitig群, p_索引, p_深さ計) : [];
+                    if (l_延ばした道.Count > 0)
+                    {
+                        p_埋めた道?.AddRange(l_延ばした道.Select(static x => x.A_道));
+                        l_unitig群 = UnitigBuilder.Get_unitig群(p_索引);
+                    }
                 }
             }
 
