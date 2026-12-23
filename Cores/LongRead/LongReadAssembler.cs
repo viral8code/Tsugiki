@@ -55,7 +55,7 @@ namespace Tsugiki.Cores.LongRead
         /// <summary>
         /// 磨き直しで、深い方の配列と区別できないとみなす当たりの得点の割合
         /// </summary>
-        private const double C_区別できない得点の割合 = 0.99D;
+        private const double C_区別できない得点の割合 = 0.97D;
 
         /// <summary>
         /// 通して読んだとみなす、位置の前後の長さ
