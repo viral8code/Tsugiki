@@ -151,6 +151,76 @@ namespace Tsugiki.Tests.Core.UnitigBuilding
         }
 
         /// <summary>
+        /// 端の近くの配列の写しが短い unitig にもあれば、そこは錨にしない (写しに当たったリードを、切れ目をまたぐリードと取り違えない)
+        /// </summary>
+        /// <param name="p_Is写しもある">写しを持つ短い unitig があるか</param>
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Get_繋いだunitig群_短い写しのある配列は錨にしない(bool p_Is写しもある)
+        {
+            // 前の配列の端の 40 塩基は、別の所 (短い unitig) にもある。リードはどれも別の所の写しから後の配列へ続くもので、前の配列の本体は含まない
+            var l_写し = Get_乱数配列(40, 82);
+            var (l_前, l_後, l_間) = (Get_乱数配列(300, 81) + l_写し, Get_乱数配列(300, 83), Get_乱数配列(20, 84));
+            string[] l_unitig群 = p_Is写しもある ? [l_前, l_後, Get_乱数配列(20, 85) + l_写し] : [l_前, l_後];
+            _ = Get_結果(l_unitig群, Enumerable.Range(0, 10).Select(x => Get_乱数配列(20, 85)[x..] + l_写し + l_間 + l_後[..60]), out var l_繋いだ所);
+            Assert.Equal(p_Is写しもある ? 0 : 1, l_繋いだ所.Count);
+        }
+
+        /// <summary>
+        /// 端の内側に 1 塩基違いで収まる短い unitig (同じ所の少数派) があっても、錨は使える
+        /// </summary>
+        [Fact]
+        public void Get_繋いだunitig群_同じ所の少数派は写しとみない()
+        {
+            var (l_前, l_後) = (Get_乱数配列(300, 95), Get_乱数配列(300, 96));
+            var l_少数派 = l_前[180..270] + (l_前[270] == 'A' ? 'C' : 'A') + l_前[271..];
+            _ = Get_結果([l_前, l_後, l_少数派], Get_リード群(l_前 + l_後, 10), out var l_繋いだ所);
+            Assert.Single(l_繋いだ所);
+        }
+
+        /// <summary>
+        /// 同じ所の写しは、丸ごと収まって違いが 5% までのもの
+        /// </summary>
+        [Fact]
+        public void Is同じ所の写し_収まりと違い()
+        {
+            var l_長い = Get_乱数配列(300, 97);
+            var l_短い = l_長い[100..200];
+            Assert.True(SpanningReadJoiner.Is同じ所の写し(l_短い, l_長い, 100));
+            Assert.False(SpanningReadJoiner.Is同じ所の写し(l_短い, l_長い, 101));
+            Assert.False(SpanningReadJoiner.Is同じ所の写し(l_長い[250..] + "ACGT", l_長い, 250));
+            Assert.False(SpanningReadJoiner.Is同じ所の写し(l_長い, l_長い, 0));
+        }
+
+        /// <summary>
+        /// 続く unitig との重なり (k-1 塩基) は、写しとは数えない
+        /// </summary>
+        [Fact]
+        public void Get_繋いだunitig群_続く配列との重なりは写しとみない()
+        {
+            var (l_前, l_後, l_間) = (Get_乱数配列(300, 87), Get_乱数配列(300, 88), Get_乱数配列(20, 89));
+            var l_正解 = l_前 + l_間 + l_後;
+            // 間は短い unitig が 3 つ続き、前の端の配列は 3 つ目の頭にも重なる
+            string[] l_枝群 = [l_正解[(300 - C_k長 + 1)..305], l_正解[(305 - C_k長 + 1)..312], l_正解[(312 - C_k長 + 1)..(320 + C_k長 - 1)]];
+            var l_結果 = Get_結果([l_前, l_後, .. l_枝群], Get_リード群(l_正解, 10), out var l_繋いだ所);
+            Assert.Single(l_繋いだ所);
+            Assert.Equal(Get_正規(l_正解), l_結果);
+        }
+
+        /// <summary>
+        /// 間の長さが何通りにも割れれば、どれも 25% に届かなくても繋がない
+        /// </summary>
+        [Fact]
+        public void Get_繋いだunitig群_長さが何通りにも割れるなら繋がない()
+        {
+            var (l_前, l_後, l_間) = (Get_乱数配列(300, 91), Get_乱数配列(300, 92), Get_乱数配列(60, 93));
+            var l_リード群 = new[] { (60, 8), (45, 4), (30, 3), (15, 2), (5, 2), }.SelectMany(x => Get_リード群(l_前 + l_間[..x.Item1] + l_後, x.Item2));
+            _ = Get_結果([l_前, l_後], l_リード群, out var l_繋いだ所);
+            Assert.Empty(l_繋いだ所);
+        }
+
+        /// <summary>
         /// 間に N のあるリードが混ざっても (どちらの向きでも) 止まらず、ほかのリードの多数決で繋ぐ
         /// </summary>
         /// <param name="p_Is逆">リードを逆向きにするか</param>

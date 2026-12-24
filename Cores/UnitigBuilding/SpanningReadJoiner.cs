@@ -67,6 +67,16 @@ namespace Tsugiki.Cores.UnitigBuilding
         public const int C_繰り返しの差の上限 = 10;
 
         /// <summary>
+        /// 短い unitig を、長い unitig と同じ所の少数派とみる、違う塩基の割合の上限
+        /// </summary>
+        public const double C_同じ所の違いの割合 = 0.05D;
+
+        /// <summary>
+        /// 端と重なる unitig をたどる数の上限
+        /// </summary>
+        private const int C_たどる数の上限 = 1_000;
+
+        /// <summary>
         /// 端の組ごとに、間の配列を覚えるリードの数の上限
         /// </summary>
         private const int C_覚えるリード数 = 5_000;
@@ -129,7 +139,7 @@ namespace Tsugiki.Cores.UnitigBuilding
 
             // 端の番号は、unitig の番号 × 2 (順の向きの末尾) と、× 2 + 1 (逆相補の末尾、つまり頭)
             var l_端群 = l_長い群.SelectMany(static x => new[] { x, Util.V_逆相補(x), }).ToList();
-            var (l_組群, l_着かない) = Get_端の組(l_端群.Count, Get_錨(l_端群), p_リード群);
+            var (l_組群, l_着かない) = Get_端の組(l_端群.Count, Get_錨(l_端群, p_unitig群, p_k長), p_リード群);
             var l_繋ぎ = Get_繋ぎ(l_組群, l_着かない);
             if (l_繋ぎ.Count == 0)
             {
@@ -205,11 +215,18 @@ namespace Tsugiki.Cores.UnitigBuilding
         #region 内部メソッド
 
         /// <summary>
-        /// 端の近くの、長い unitig の全体で 1 回しか出ない配列を錨にする
+        /// 端の近くの、すべての unitig の中で 1 回しか出ない配列を錨にする
         /// </summary>
-        /// <param name="p_端群">端が末尾になる向きの unitig</param>
+        /// <remarks>
+        /// 縦に並んだ繰り返しの写しは短い unitig になることがあるので、短い unitig も数える。
+        /// 端の k-1 塩基は、続く unitig (短ければその先の unitig も) の頭と同じ所を指すので、その重なりは写しとは数えない。
+        /// 端の配列の内側に、わずかな違いだけで丸ごと収まる短い unitig は、同じ所の少数派や読み誤りなので数えない。
+        /// </remarks>
+        /// <param name="p_端群">端が末尾になる向きの、長い unitig</param>
+        /// <param name="p_unitig群">すべての unitig</param>
+        /// <param name="p_k長">k 長</param>
         /// <returns>詰めた値 (両方の向き) → 端の番号、錨の終わりから端までの塩基数、端へ向かう向きか</returns>
-        private static Dictionary<ulong, (int A_端, int A_距離, bool A_Is外向き)> Get_錨(List<string> p_端群)
+        private static Dictionary<ulong, (int A_端, int A_距離, bool A_Is外向き)> Get_錨(List<string> p_端群, IReadOnlyList<string> p_unitig群, int p_k長)
         {
             Dictionary<ulong, (int A_端, int A_距離, int A_回数)> l_候補 = [];
             for (var l_端 = 0; l_端 < p_端群.Count; l_端++)
@@ -224,11 +241,19 @@ namespace Tsugiki.Cores.UnitigBuilding
             }
 
             // 両方の向きの配列を数えるので、固有なら 1 回だけ出る
-            foreach (var l_配列 in p_端群)
+            var l_始まり = TipClipper.Get_始まりの表(p_unitig群, p_k長);
+            var l_重なる所 = p_端群.Select(x => Get_重なる所(x, l_始まり, p_k長)).ToList();
+            foreach (var l_配列 in p_unitig群.SelectMany(static x => new[] { x, Util.V_逆相補(x), }))
             {
-                foreach (var (l_値, _) in Get_値群(l_配列))
+                foreach (var (l_値, l_位置) in Get_値群(l_配列))
                 {
-                    if (l_候補.TryGetValue(l_値, out var l_錨))
+                    if (!l_候補.TryGetValue(l_値, out var l_錨))
+                    {
+                        continue;
+                    }
+
+                    var l_頭の位置 = p_端群[l_錨.A_端].Length - l_錨.A_距離 - C_錨の長さ - l_位置;
+                    if (!l_重なる所[l_錨.A_端].Contains((l_配列, l_頭の位置)) && !Is同じ所の写し(l_配列, p_端群[l_錨.A_端], l_頭の位置))
                     {
                         l_候補[l_値] = l_錨 with { A_回数 = l_錨.A_回数 + 1 };
                     }
@@ -236,14 +261,74 @@ namespace Tsugiki.Cores.UnitigBuilding
             }
 
             Dictionary<ulong, (int A_端, int A_距離, bool A_Is外向き)> l_結果 = [];
-            foreach (var (l_値, (l_端, l_距離, _)) in l_候補.Where(static x => x.Value.A_回数 == 1))
+            foreach (var (l_値, (l_端, l_距離, l_回数)) in l_候補)
             {
+                if (l_回数 != 1)
+                {
+                    continue;
+                }
+
                 l_結果[l_値] = (l_端, l_距離, true);
                 var l_始め = p_端群[l_端].Length - l_距離 - C_錨の長さ;
                 l_結果[ReadStartCounter.Get_詰めた値(Util.V_逆相補(p_端群[l_端].Substring(l_始め, C_錨の長さ)), 0, C_錨の長さ)!.Value] = (l_端, l_距離, false);
             }
 
             return l_結果;
+        }
+
+        /// <summary>
+        /// 端から先へグラフをたどり、端の配列と重なる unitig を集める
+        /// </summary>
+        /// <param name="p_端">端が末尾になる向きの unitig</param>
+        /// <param name="p_始まり">始まりの表</param>
+        /// <param name="p_k長">k 長</param>
+        /// <returns>重なる unitig (その向き) と、その頭にあたる端の配列の上の位置</returns>
+        private static HashSet<(string A_配列, int A_頭の位置)> Get_重なる所(string p_端, Dictionary<string, List<string>> p_始まり, int p_k長)
+        {
+            HashSet<(string A_配列, int A_頭の位置)> l_結果 = [];
+            var l_待ち = new Queue<(string A_配列, int A_末尾の位置)>([(p_端, p_端.Length)]);
+            while (l_待ち.TryDequeue(out var l_今) && l_結果.Count < C_たどる数の上限)
+            {
+                // 次の unitig の頭が端より先なら、端の配列とは重ならない
+                var l_頭の位置 = l_今.A_末尾の位置 - (p_k長 - 1);
+                if (l_頭の位置 >= p_端.Length)
+                {
+                    continue;
+                }
+
+                foreach (var l_次 in TipClipper.Get_続き(p_始まり, l_今.A_配列, p_k長))
+                {
+                    if (l_結果.Add((l_次, l_頭の位置)))
+                    {
+                        l_待ち.Enqueue((l_次, l_頭の位置 + l_次.Length));
+                    }
+                }
+            }
+
+            return l_結果;
+        }
+
+        /// <summary>
+        /// 短い配列が、長い配列の決まった位置に、わずかな違いだけで丸ごと収まるか (長い配列そのものは除く)
+        /// </summary>
+        /// <param name="p_短い">短い配列</param>
+        /// <param name="p_長い">長い配列</param>
+        /// <param name="p_始まり">短い配列の頭にあたる、長い配列の上の位置</param>
+        /// <returns>収まるなら真</returns>
+        public static bool Is同じ所の写し(string p_短い, string p_長い, int p_始まり)
+        {
+            if (p_短い.Length >= p_長い.Length || p_始まり < 0 || p_始まり + p_短い.Length > p_長い.Length)
+            {
+                return false;
+            }
+
+            var l_違い = 0;
+            for (var l_位置 = 0; l_位置 < p_短い.Length; l_位置++)
+            {
+                l_違い += p_短い[l_位置] == p_長い[p_始まり + l_位置] ? 0 : 1;
+            }
+
+            return l_違い <= C_同じ所の違いの割合 * p_短い.Length;
         }
 
         /// <summary>
@@ -430,10 +515,14 @@ namespace Tsugiki.Cores.UnitigBuilding
             var l_総数 = l_長さ別.Sum(static x => x.A_数);
             p_長さの割合 = (double)l_長さ別[0].A_数 / l_総数;
             var l_最良 = Get_多数決(l_長さ別[0].A_長さ, l_長さ別[0].A_配列群, C_多数決の割合);
-            return l_最良 is not null
-                && l_長さ別.Skip(1).Where(x => x.A_数 > (1D - C_多数決の割合) * l_総数).All(x => Get_多数決(x.A_長さ, x.A_配列群, 0D) is { } l_配列 && Is繰り返しの違い(l_最良, l_配列))
-                ? l_最良
-                : null;
+            if (l_最良 is null)
+            {
+                return null;
+            }
+
+            // 少しずつ何通りにも割れることがあるので、繰り返しの回数で説明できない長さのリードは合わせて比べる
+            var l_違う長さの数 = l_長さ別.Skip(1).Where(x => Get_多数決(x.A_長さ, x.A_配列群, 0D) is not { } l_配列 || !Is繰り返しの違い(l_最良, l_配列)).Sum(static x => x.A_数);
+            return l_違う長さの数 <= (1D - C_多数決の割合) * l_総数 ? l_最良 : null;
 
             static string? Get_多数決(int p_長さ, List<(string A_配列, int A_数)> p_配列群, double p_割合)
             {
