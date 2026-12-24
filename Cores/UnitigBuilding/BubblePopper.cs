@@ -79,9 +79,9 @@ namespace Tsugiki.Cores.UnitigBuilding
         public const double C_鎖の割合の許容 = 0.2D;
 
         /// <summary>
-        /// 置換でもホモポリマーの長さ違いでもない泡の、道の長さの上限 (k の倍数)
+        /// 置換でもホモポリマーの長さ違いでもない泡の、道の長さの上限 (k の倍数。株の違いが k 以内の間隔で続くと、道が長くなる)
         /// </summary>
-        public const int C_その他の泡の長さの倍率 = 3;
+        public const int C_その他の泡の長さの倍率 = 10;
 
         /// <summary>
         /// 鎖の偏りを比で見るとき、浅い側の鎖が見込みのこの倍未満なら片鎖とみる

@@ -142,6 +142,39 @@ namespace Tsugiki.Tests.Core.UnitigBuilding
         }
 
         /// <summary>
+        /// 6 塩基の欠失のある少数派は、隣の置換と連鎖して、同じ株の枝で通す
+        /// </summary>
+        [Fact]
+        public void 長さの違う泡も同じ株の枝で通す()
+        {
+            var l_ゲノム = Get_乱数配列(C_ゲノム長, 63);
+            var l_株B = Get_置換(l_ゲノム, 200).Remove(300, 6);
+            var l_パス = this.Get_リードのファイル((l_ゲノム, 13), (l_株B, 7));
+            using var l_索引 = this.Get_索引((l_ゲノム, 26), (l_株B, 14));
+            var l_結果 = TipClipper.Get_先端を刈ったunitig群(l_索引, new OriginalDepthMeter(l_索引, [l_パス]), p_Is多数側を通す: true, out _, out var l_変異群, out _, [(l_パス, string.Empty)]);
+            Assert.Equal(UnitigBuilder.Get_正規向き(l_ゲノム), UnitigBuilder.Get_正規向き(Assert.Single(l_結果)));
+            var l_変異 = Assert.Single(l_変異群);
+            Assert.True(l_変異.A_Is通した);
+            Assert.Equal(6, l_変異.A_多数側の道.Length - l_変異.A_少数側の道.Length);
+            Assert.True(l_株B.Contains(l_変異.A_少数側の道, StringComparison.Ordinal) || Util.V_逆相補(l_株B).Contains(l_変異.A_少数側の道, StringComparison.Ordinal));
+        }
+
+        /// <summary>
+        /// 違いが k より短い間隔で続いて枝が長くなった泡も通す
+        /// </summary>
+        [Fact]
+        public void 枝の長い泡も通す()
+        {
+            var l_ゲノム = Get_乱数配列(C_ゲノム長, 64);
+            var l_株B = Enumerable.Range(0, 6).Aggregate(l_ゲノム, static (x, i) => Get_置換(x, 180 + (i * (C_k長 - 5))));
+            var l_パス = this.Get_リードのファイル((l_ゲノム, 13), (l_株B, 7));
+            using var l_索引 = this.Get_索引((l_ゲノム, 26), (l_株B, 14));
+            var l_結果 = TipClipper.Get_先端を刈ったunitig群(l_索引, new OriginalDepthMeter(l_索引, [l_パス]), p_Is多数側を通す: true, out _, out var l_変異群, out _, [(l_パス, string.Empty)]);
+            Assert.Equal(UnitigBuilder.Get_正規向き(l_ゲノム), UnitigBuilder.Get_正規向き(Assert.Single(l_結果)));
+            Assert.True(Assert.Single(l_変異群).A_少数側の道.Length > 3 * C_k長);
+        }
+
+        /// <summary>
         /// リードを渡さなければ、今までどおり少数側の多い泡は切ったまま残す
         /// </summary>
         [Fact]
@@ -190,6 +223,34 @@ namespace Tsugiki.Tests.Core.UnitigBuilding
             Assert.True(string.Equals(l_本体, l_株1, StringComparison.Ordinal) || string.Equals(l_本体, Util.V_逆相補(l_株1), StringComparison.Ordinal));
             Assert.Equal(2, l_変異群.Count);
             Assert.All(l_変異群, static x => Assert.Equal(1, x.A_相のブロック));
+        }
+
+        /// <summary>
+        /// 3 つの株の 1 つに欠失があって道の長さが違うもつれも、断片の多い道を通す
+        /// </summary>
+        [Fact]
+        public void 長さの違うもつれも断片の多い道で通す()
+        {
+            var l_ゲノム = Get_乱数配列(C_ゲノム長, 67);
+            var l_株2 = Get_置換(l_ゲノム, 280);
+            var l_株3 = l_ゲノム.Remove(292, 5);
+            var l_パス = this.Get_リードのファイル((l_ゲノム, 10), (l_株2, 6), (l_株3, 4));
+            using var l_索引 = this.Get_索引((l_ゲノム, 20), (l_株2, 12), (l_株3, 8));
+            var l_結果 = TipClipper.Get_先端を刈ったunitig群(l_索引, new OriginalDepthMeter(l_索引, [l_パス]), p_Is多数側を通す: true, out _, out var l_変異群, out _, [(l_パス, string.Empty)]);
+            Assert.Equal(UnitigBuilder.Get_正規向き(l_ゲノム), UnitigBuilder.Get_正規向き(Assert.Single(l_結果)));
+            Assert.Equal(2, l_変異群.Count);
+            Assert.Equal(5, l_変異群.Max(static x => x.A_多数側の道.Length - x.A_少数側の道.Length));
+        }
+
+        /// <summary>
+        /// 芯の長い道は 1 本のリードに収まる位置が少ない分だけ、数を増やしてそろえる (長さが同じなら変えない)
+        /// </summary>
+        [Fact]
+        public void 芯の長さで断片の数をそろえる()
+        {
+            // 平均リード長 150: 芯 31 は 120 か所、芯 91 は 60 か所に収まる
+            Assert.Equal([100, 120], BubblePhaser.Get_長さで補正した数([100, 60], [31, 91], 150D));
+            Assert.Equal([100, 60], BubblePhaser.Get_長さで補正した数([100, 60], [40, 40], 150D));
         }
 
         /// <summary>
