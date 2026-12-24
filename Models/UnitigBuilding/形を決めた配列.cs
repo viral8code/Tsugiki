@@ -39,6 +39,11 @@
         public int A_埋めた数 { get; init; }
 
         /// <summary>
+        /// 配列の中で、切れ目の両側を 1 本で含むリードで繋いだ所の数
+        /// </summary>
+        public int A_リードで繋いだ数 { get; init; }
+
+        /// <summary>
         /// 配列を通る多数側の道から、別の配列に書き出した少数側の数
         /// </summary>
         public int A_少数側の数 { get; init; }

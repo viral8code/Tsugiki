@@ -306,6 +306,16 @@ namespace Tsugiki.Cores.Pipeline
             var l_刈ったunitig群 = TipClipper.Get_先端を刈ったunitig群(l_kmerインデックス, l_深さ計, p_引数.A_変異の書き方 == 変異の書き方.通す, out var l_潰した泡, out var l_変異, out var l_折り返し, p_引数.A_ライブラリ群, p_引数.A_Isアンプリコン, l_埋めた道, l_渡りの枝);
             l_kmerインデックス.V_解放_控え();
             var l_unitig群 = FigureEightSplitter.Get_8の字を分けたunitig群(l_刈ったunitig群, p_引数.A_k長);
+            List<string> l_リードで繋いだ所 = [];
+            if (p_引数.A_変異の書き方 == 変異の書き方.通す)
+            {
+                // k-1 塩基より長くリードより短い反復で切れた所は、両側の固有の配列を 1 本で含むリードで繋ぐ
+                using (new StageTimer("spanning reads"))
+                {
+                    l_unitig群 = SpanningReadJoiner.Get_繋いだunitig群(l_unitig群, p_引数.A_k長, FastqReader.Get_生リード列([.. KmerCounting.Get_ファイル群(p_引数).Select(static x => x.A_パス)]), out l_リードで繋いだ所);
+                }
+            }
+
             List<形を決めた配列> l_配列群;
             using (new StageTimer("topology"))
             {
@@ -314,7 +324,7 @@ namespace Tsugiki.Cores.Pipeline
                 l_配列群 = CircularGenomeResolver.Get_形を決めた配列群(l_unitig群, l_kmerインデックス, l_元のファイル群, Tn5Sniffer.IsTn5(l_元のファイル群.Select(static x => x.A_パス)), p_引数.A_Isアンプリコン);
             }
 
-            l_配列群 = [.. l_配列群.Select(x => x with { A_潰した泡数 = Get_潰した泡の数(x, l_潰した泡, p_引数.A_k長), A_折り返し数 = Get_含む数(x, l_折り返し, p_引数.A_k長), A_埋めた数 = Get_含む数(x, l_埋めた道, p_引数.A_k長), A_渡りの枝の数 = Get_含む数(x, l_渡りの枝, p_引数.A_k長) })];
+            l_配列群 = [.. l_配列群.Select(x => x with { A_潰した泡数 = Get_潰した泡の数(x, l_潰した泡, p_引数.A_k長), A_折り返し数 = Get_含む数(x, l_折り返し, p_引数.A_k長), A_埋めた数 = Get_含む数(x, l_埋めた道, p_引数.A_k長), A_渡りの枝の数 = Get_含む数(x, l_渡りの枝, p_引数.A_k長), A_リードで繋いだ数 = x.A_配列.Length >= SpanningReadJoiner.C_長さの倍数 * p_引数.A_k長 ? Get_含む数(x, l_リードで繋いだ所, p_引数.A_k長) : 0 })];
             return (l_配列群, l_変異, l_組み上げのファイル群);
         }
 
@@ -460,6 +470,11 @@ namespace Tsugiki.Cores.Pipeline
             if (p_配列.A_埋めた数 > 0)
             {
                 _ = l_見出し.Append(FormattableString.Invariant($" filled={p_配列.A_埋めた数}"));
+            }
+
+            if (p_配列.A_リードで繋いだ数 > 0)
+            {
+                _ = l_見出し.Append(FormattableString.Invariant($" spanned={p_配列.A_リードで繋いだ数}"));
             }
 
             if (p_配列.A_少数側の数 > 0)
