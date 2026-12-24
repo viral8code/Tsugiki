@@ -15,6 +15,8 @@ namespace Tsugiki.Cores.UnitigBuilding
     /// - 1 本の環 X1-H-X2-H に H が 2 か所ある
     /// - H-Xi の繰り返しが何回か並んでいる
     /// どれかは選ばない。H+Xi は環に閉じる形で書き出すが、継ぎ目にもう片方の輪の枝が残るので、環状とは判定されず断片として書き出される。
+    /// 要が 2 つの輪のどちらよりも長いときは、1 つの環の一部だけが 2 通りに分かれたもの (長さの違う株の混ざり) とみて分けない。
+    /// 分けると、共通の長い部分 (ゲノムのほぼ全部) が 2 回書き出される。
     /// 辺を足さず、各配列は H の前後にしか継ぎ目がないので、別々の場所を繋ぐ誤結合は生まれない。
     /// </remarks>
     internal static class FigureEightSplitter
@@ -42,7 +44,7 @@ namespace Tsugiki.Cores.UnitigBuilding
 
                 foreach (var l_要 in new[] { l_unitig, Util.V_逆相補(l_unitig), })
                 {
-                    if (Get_輪(l_始まり, l_要, p_k長) is not { } l_輪)
+                    if (Get_輪(l_始まり, l_要, p_k長) is not { } l_輪 || l_要.Length > Math.Max(l_輪.A_1.Length, l_輪.A_2.Length))
                     {
                         continue;
                     }

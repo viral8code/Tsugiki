@@ -60,6 +60,20 @@ namespace Tsugiki.Tests.Core.UnitigBuilding
         }
 
         /// <summary>
+        /// 要が 2 つの輪のどちらよりも長ければ、環の一部が 2 通りに分かれたものなので、共通の部分を 2 回書かないよう分けない
+        /// </summary>
+        /// <param name="p_要の長さ">要の長さ (輪は重なりを含めて長い方が 340 塩基)</param>
+        /// <param name="p_本数">結果の本数</param>
+        [Theory]
+        [InlineData(1_000, 3)]
+        [InlineData(300, 2)]
+        public void 要の方が長ければ分けない(int p_要の長さ, int p_本数)
+        {
+            var (l_要, l_輪1, l_輪2) = Get_8の字(p_要の長さ, 340 - (2 * (C_k長 - 1)), 120, 37);
+            Assert.Equal(p_本数, FigureEightSplitter.Get_8の字を分けたunitig群([l_要, l_輪1, l_輪2], C_k長).Count);
+        }
+
+        /// <summary>
         /// 輪が 1 つだけ (要の前後が同じ 1 本) なら分けない
         /// </summary>
         [Fact]
