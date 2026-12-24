@@ -58,6 +58,22 @@ namespace Tsugiki.Cores.Preprocessing
         public const ulong C_浅い段の下限 = 3UL;
 
         /// <summary>
+        /// 浅い並びを本物の浅い段とみるのに要る、並びの出現回数の中央値の、リードの中の最大に対する比 (1 / この値)。
+        /// 極端に深いデータでは、キメラや非特異的な増幅でできた配列も何度も読まれる
+        /// </summary>
+        public const ulong C_浅い段の比の逆数 = 1_000UL;
+
+        /// <summary>
+        /// 1 塩基だけ違う k-mer が、この倍以上多く出ていれば、その k-mer は読み誤りとみる
+        /// </summary>
+        public const ulong C_読み誤りとみる倍率 = 10UL;
+
+        /// <summary>
+        /// 浅い並びが読み誤りかを見る k-mer の数 (並びを等分した所から取る)
+        /// </summary>
+        private const int C_誤りを見るkmerの数 = 3;
+
+        /// <summary>
         /// 残すかどうかを決める乱数の種
         /// </summary>
         private const ulong C_種 = 0x9E3779B97F4A7C15UL;
@@ -152,17 +168,20 @@ namespace Tsugiki.Cores.Preprocessing
         /// <param name="p_R1の数">p_値群 のうち R1 の k-mer の数 (シングルエンドなら全部)</param>
         /// <param name="p_k長">k-mer の長さ</param>
         /// <param name="p_Is段差">浅い段を見て深さを下げたなら真</param>
+        /// <param name="Is読み誤り">p_値群 の番号から、その k-mer が読み誤りかを返す関数 (なければ調べない)</param>
         /// <returns>見積もった深さ、確かな k-mer がなければ 0</returns>
         /// <remarks>
         /// タイル状のアンプリコンでは、隣のアンプリコンとの重なりの所だけが何十倍も深く、そこから始まるリードの残りが浅い。
         /// 最大の 1 割に届かない k-mer を誤りとして除くと浅い側がまるごと消え、重なりの深さで間引かれて浅いアンプリコンが組めなくなる。
         /// 読み誤り 1 つが壊す k-mer は始まりの位置で k 個までなので、リードの端から始まりの位置で k 以上続く浅い並びは、
-        /// 誤りではなく浅い段とみて、その中央値 (C_浅い段の下限 以上のとき) と確かな k-mer の中央値の小さいほうを深さにする。
+        /// 誤りではなく浅い段とみて、その中央値 (C_浅い段の下限 以上で、最大の C_浅い段の比の逆数 分の 1 以上のとき) と確かな k-mer の中央値の小さいほうを深さにする。
         /// リードの中ほどの浅い並びは 2k 以上の幅を求める (k 以内で固まった 2 つの違い (少数派の株) が壊す幅は 2k 未満)。
+        /// 数千倍より深いデータでは、読み誤りの k-mer も何度も出るので、出現回数だけでは末尾に誤りの続くリードと見分けられない。
+        /// 並びの中の k-mer を C_誤りを見るkmerの数 個だけ調べ、過半数が読み誤りなら浅い段とみない。
         /// アンプリコンを丸ごと 1 本に繋いだリードでは、両端が隣との深い重なりで、浅い所は中ほどにある。
         /// タイル状のアンプリコンのデータでだけ使う (株の混ざったショットガンでは、少数株のリードの残り方が変わり、切る書き方で配列が細かく切れた)。
         /// </remarks>
-        public static ulong Get_段差を見たリードの深さ(List<ulong> p_値群, List<int> p_位置群, int p_R1の数, int p_k長, out bool p_Is段差)
+        public static ulong Get_段差を見たリードの深さ(List<ulong> p_値群, List<int> p_位置群, int p_R1の数, int p_k長, out bool p_Is段差, Func<int, bool>? Is読み誤り = null)
         {
             p_Is段差 = false;
             if (p_値群.Count == 0)
@@ -170,7 +189,9 @@ namespace Tsugiki.Cores.Preprocessing
                 return 0UL;
             }
 
-            var l_下限 = Math.Max(1UL, p_値群.Max() * C_確かなkmerの割合 / 100UL);
+            var l_最大 = p_値群.Max();
+            var l_下限 = Math.Max(1UL, l_最大 * C_確かなkmerの割合 / 100UL);
+            var l_段の下限 = Math.Max(C_浅い段の下限, l_最大 / C_浅い段の比の逆数);
             var l_浅い段 = ulong.MaxValue;
             foreach (var (l_始め, l_終わり) in new[] { (0, p_R1の数), (p_R1の数, p_値群.Count) })
             {
@@ -202,9 +223,12 @@ namespace Tsugiki.Cores.Preprocessing
                     }
 
                     var l_中央値 = Get_中央値(p_値群.GetRange(l_から, l_位置 - l_から));
-                    if (l_中央値 >= C_浅い段の下限)
+                    var l_幅 = l_位置 - l_から;
+                    if (l_中央値 >= l_段の下限
+                        && l_中央値 < l_浅い段
+                        && (Is読み誤り is null || 2 * Enumerable.Range(1, C_誤りを見るkmerの数).Count(x => Is読み誤り(l_から + (l_幅 * x / (C_誤りを見るkmerの数 + 1)))) <= C_誤りを見るkmerの数))
                     {
-                        l_浅い段 = Math.Min(l_浅い段, l_中央値);
+                        l_浅い段 = l_中央値;
                     }
                 }
             }
@@ -228,6 +252,38 @@ namespace Tsugiki.Cores.Preprocessing
 
             p_値群.Sort();
             return p_値群[(p_値群.Count - 1) / 2];
+        }
+
+        /// <summary>
+        /// k-mer が読み誤りか (1 塩基だけ違う k-mer に、C_読み誤りとみる倍率 以上多く出るものがある)
+        /// </summary>
+        /// <param name="p_塩基列">k-mer (塩基 ID の列)</param>
+        /// <param name="p_kmerインデックス">出現回数を引ける索引</param>
+        /// <returns>読み誤りとみれば真</returns>
+        public static bool Is読み誤りのkmer(byte[] p_塩基列, TrustedKmerIndex p_kmerインデックス)
+        {
+            var l_下限 = C_読み誤りとみる倍率 * Math.Max(1UL, p_kmerインデックス.Get_カバレッジ(p_塩基列));
+            var l_違う = (byte[])p_塩基列.Clone();
+            for (var l_位置 = 0; l_位置 < l_違う.Length; l_位置++)
+            {
+                for (var l_塩基 = (byte)Consts.塩基ID.A; l_塩基 <= (byte)Consts.塩基ID.T; l_塩基++)
+                {
+                    if (l_塩基 == p_塩基列[l_位置])
+                    {
+                        continue;
+                    }
+
+                    l_違う[l_位置] = l_塩基;
+                    if (p_kmerインデックス.Get_カバレッジ(l_違う) >= l_下限)
+                    {
+                        return true;
+                    }
+                }
+
+                l_違う[l_位置] = p_塩基列[l_位置];
+            }
+
+            return false;
         }
 
         /// <summary>
@@ -450,7 +506,7 @@ namespace Tsugiki.Cores.Preprocessing
                     }
 
                     var l_Is段差 = false;
-                    var l_深さ = p_Is段差を見る ? Get_段差を見たリードの深さ(l_値群, l_位置群, l_R1の数, p_kmerインデックス.A_k長, out l_Is段差) : Get_リードの深さ(l_値群);
+                    var l_深さ = p_Is段差を見る ? Get_段差を見たリードの深さ(l_値群, l_位置群, l_R1の数, p_kmerインデックス.A_k長, out l_Is段差, x => Is読み誤りのkmer(Util.V_変換_塩基列((x < l_R1の数 ? l_束1[i] : l_束2[i]).A_配列.Substring(l_位置群[x], p_kmerインデックス.A_k長)), p_kmerインデックス)) : Get_リードの深さ(l_値群);
                     l_残す[i] = Is残す(l_開始番号 + (ulong)i, l_深さ, p_目標の深さ);
                     if (l_Is段差)
                     {

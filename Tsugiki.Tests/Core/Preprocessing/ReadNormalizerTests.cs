@@ -1,4 +1,6 @@
-﻿using Tsugiki.Cores.Preprocessing;
+﻿using Tsugiki.Commons;
+using Tsugiki.Cores.Preprocessing;
+using Tsugiki.Utilities;
 
 namespace Tsugiki.Tests.Core.Preprocessing
 {
@@ -159,6 +161,84 @@ namespace Tsugiki.Tests.Core.Preprocessing
             var l_位置群 = Enumerable.Range(0, 60).Select(static x => x * 4).ToList();
             Assert.Equal(300UL, ReadNormalizer.Get_段差を見たリードの深さ(l_値群, l_位置群, 60, 63, out var l_Is段差));
             Assert.True(l_Is段差);
+        }
+
+        /// <summary>
+        /// 浅い並びの中の 3 つの k-mer のうち 2 つ以上が読み誤りなら段とみず、1 つまでなら段とみる
+        /// </summary>
+        /// <param name="p_読み誤り">読み誤りとみる k-mer の、並びの中での順 (0 から 2)</param>
+        /// <param name="p_正解">見積もる深さ</param>
+        [Theory]
+        [InlineData(new int[0], 300UL)]
+        [InlineData(new[] { 1 }, 300UL)]
+        [InlineData(new[] { 0, 2 }, 5_000UL)]
+        public void Get_段差を見たリードの深さ_読み誤りの並びは段でない(int[] p_読み誤り, ulong p_正解)
+        {
+            List<ulong> l_値群 = [.. Enumerable.Repeat(5_000UL, 20), .. Enumerable.Repeat(300UL, 40)];
+            var l_位置群 = Enumerable.Range(0, 60).Select(static x => x * 4).ToList();
+            List<int> l_見た = [];
+            bool Is読み誤り(int p_番号)
+            {
+                l_見た.Add(p_番号);
+                return p_読み誤り.Contains(l_見た.Count - 1);
+            }
+
+            Assert.Equal(p_正解, ReadNormalizer.Get_段差を見たリードの深さ(l_値群, l_位置群, 60, 63, out var l_Is段差, Is読み誤り));
+            Assert.Equal(p_正解 == 300UL, l_Is段差);
+            Assert.Equal([30, 40, 50], l_見た);
+        }
+
+        /// <summary>
+        /// 浅い並びがリードの中の最大の 1/1000 に届かなければ、何度も出ていても段とみない
+        /// </summary>
+        /// <param name="p_浅い">浅い並びの出現回数 (最大は 50,000)</param>
+        /// <param name="p_正解">見積もる深さ</param>
+        [Theory]
+        [InlineData(49UL, 50_000UL)]
+        [InlineData(50UL, 50UL)]
+        public void Get_段差を見たリードの深さ_浅すぎる並びは段でない(ulong p_浅い, ulong p_正解)
+        {
+            List<ulong> l_値群 = [.. Enumerable.Repeat(50_000UL, 20), .. Enumerable.Repeat(p_浅い, 40)];
+            var l_位置群 = Enumerable.Range(0, 60).Select(static x => x * 4).ToList();
+            Assert.Equal(p_正解, ReadNormalizer.Get_段差を見たリードの深さ(l_値群, l_位置群, 60, 63, out _));
+        }
+
+        /// <summary>
+        /// 1 塩基違いに 10 倍以上多く出る k-mer があれば読み誤り、足りなければ読み誤りとみない (逆向きに数えたものも見る)
+        /// </summary>
+        /// <param name="p_深い数">1 塩基違いの k-mer の数 (調べる k-mer は 3 回)</param>
+        /// <param name="p_Is逆">深い方を逆向きで数えるか</param>
+        /// <param name="p_正解">読み誤りか</param>
+        [Theory]
+        [InlineData(30, false, true)]
+        [InlineData(30, true, true)]
+        [InlineData(29, false, false)]
+        public void Is読み誤りのkmer_1塩基違いの深さで決める(int p_深い数, bool p_Is逆, bool p_正解)
+        {
+            const string c_深い = "ACGTTGCAAGGCTTACCGATAGCTTGACCAT";
+            var l_誤り = c_深い[..12] + "A" + c_深い[13..];
+            Assert.NotEqual(c_深い, l_誤り);
+            var l_作業 = Path.Combine(Path.GetTempPath(), "tsugiki_norm_tests_" + Guid.NewGuid().ToString("N"));
+            _ = Directory.CreateDirectory(l_作業);
+            try
+            {
+                using var l_索引 = new TrustedKmerIndex(l_作業, c_深い.Length);
+                foreach (var (l_配列, l_数) in new[] { (p_Is逆 ? Util.V_逆相補(c_深い) : c_深い, p_深い数), (l_誤り, 3), })
+                {
+                    for (var l_回 = 0; l_回 < l_数; l_回++)
+                    {
+                        l_索引.V_登録(Util.V_変換_塩基列(l_配列));
+                    }
+                }
+
+                l_索引.V_適用_カットオフ(1UL);
+                Assert.Equal(p_正解, ReadNormalizer.Is読み誤りのkmer(Util.V_変換_塩基列(l_誤り), l_索引));
+                Assert.False(ReadNormalizer.Is読み誤りのkmer(Util.V_変換_塩基列(c_深い), l_索引));
+            }
+            finally
+            {
+                Directory.Delete(l_作業, recursive: true);
+            }
         }
 
         /// <summary>
