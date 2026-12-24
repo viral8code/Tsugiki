@@ -312,7 +312,8 @@ namespace Tsugiki.Cores.Pipeline
                 // k-1 塩基より長くリードより短い反復で切れた所は、両側の固有の配列を 1 本で含むリードで繋ぐ
                 using (new StageTimer("spanning reads"))
                 {
-                    l_unitig群 = SpanningReadJoiner.Get_繋いだunitig群(l_unitig群, p_引数.A_k長, FastqReader.Get_生リード列([.. KmerCounting.Get_ファイル群(p_引数).Select(static x => x.A_パス)]), out l_リードで繋いだ所);
+                    var l_ファイル群 = KmerCounting.Get_ファイル群(p_引数);
+                    l_unitig群 = SpanningReadJoiner.Get_繋いだunitig群(l_unitig群, p_引数.A_k長, FastqReader.Get_生リード列([.. l_ファイル群.Select(static x => x.A_パス)]), () => FastqReader.Get_クオリティつきリード列(l_ファイル群), out l_リードで繋いだ所);
                 }
             }
 

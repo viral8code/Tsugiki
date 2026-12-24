@@ -89,6 +89,98 @@ namespace Tsugiki.Tests.Core.UnitigBuilding
         }
 
         /// <summary>
+        /// 着かないリードの続きの品質が低ければ読みの崩れとみて繋ぎ、品質の高いリードがそろって別の配列へ続くか、半分を超えるなら繋がない (リードの向きによらない)
+        /// </summary>
+        /// <param name="p_低い数">続きの品質が低い、着かないリードの、位置ごとの数</param>
+        /// <param name="p_高い数">続きの品質が高い、着かないリードの、位置ごとの数</param>
+        /// <param name="p_Is逆">リードを逆向きにするか</param>
+        /// <param name="p_繋ぐ数">繋ぐ所の数</param>
+        [Theory]
+        [InlineData(12, 0, false, 1)]
+        [InlineData(12, 0, true, 1)]
+        [InlineData(0, 12, false, 0)]
+        [InlineData(0, 12, true, 0)]
+        [InlineData(12, 12, false, 0)]
+        [InlineData(12, 4, true, 0)]
+        public void Get_繋いだunitig群_読みの崩れたリードは数えない(int p_低い数, int p_高い数, bool p_Is逆, int p_繋ぐ数)
+        {
+            var (l_前, l_後) = (Get_乱数配列(300, 24), Get_乱数配列(300, 25));
+            var l_着かない配列 = l_前 + Get_乱数配列(300, 26);
+            var l_リード群 = Get_品質つき(l_前 + l_後, 10, 'I').Concat(Get_品質つき(l_着かない配列, p_低い数, '(')).Concat(Get_品質つき(l_着かない配列, p_高い数, 'I')).ToList();
+            _ = Get_結果([l_前, l_後], [.. l_リード群.Select(static x => x.A_配列)], [.. l_リード群.Select(static x => x.A_クオリティ)], out var l_繋いだ所);
+            Assert.Equal(p_繋ぐ数, l_繋いだ所.Count);
+
+            // 300 塩基目までの品質は高く、その先を指定の品質にする
+            IEnumerable<(string A_配列, string A_クオリティ)> Get_品質つき(string p_ゲノム, int p_数, char p_先の品質)
+            {
+                var l_品質 = new string('I', 300) + new string(p_先の品質, p_ゲノム.Length - 300);
+                return Get_リード群(p_ゲノム, p_数).Zip(Get_リード群(l_品質, p_数)).Select(x => p_Is逆 ? (Util.V_逆相補(x.First), string.Concat(x.Second.Reverse())) : x);
+            }
+        }
+
+        /// <summary>
+        /// 読みの崩れたリードを除いて繋ぐ所の長さは、1 つの目印の組でなく、両側を含むリード全部で最も多い長さにする
+        /// </summary>
+        [Fact]
+        public void Get_繋いだunitig群_崩れやすい所の長さは全部のリードで決める()
+        {
+            // 前の配列の端の手前に、リードごとに違う読み誤りを入れ、使える目印の組を分ける
+            var (l_前, l_後) = (Get_乱数配列(299, 36) + "A", "C" + Get_乱数配列(299, 37));
+            var l_多い = l_前 + new string('G', 12) + l_後;
+            var l_少ない = l_前 + new string('G', 13) + l_後;
+            var l_リード群 = Enumerable.Range(0, 6).Select(x => l_少ない.Substring(200 + x, C_リード長))
+                .Concat(Enumerable.Range(0, 12).Select(x => V_変える(l_多い, 298 - (x * 2)).Substring(200 + (x % 6), C_リード長))).ToList();
+            var l_崩れ群 = Enumerable.Range(0, 40).Select(x => l_前[(200 + (x % 6))..] + Get_乱数配列(C_リード長 - 100 + (x % 6), 200 + x)).ToList();
+            var l_品質群 = l_リード群.Select(static x => new string('I', x.Length)).Concat(l_崩れ群.Select(static (_, x) => new string('I', 100 - (x % 6)) + new string('(', C_リード長 - 100 + (x % 6)))).ToList();
+            var l_結果 = Get_結果([l_前, l_後], [.. l_リード群, .. l_崩れ群], l_品質群, out var l_繋いだ所);
+            _ = Assert.Single(l_繋いだ所);
+            Assert.Equal(l_多い.Length, l_結果[0].Length);
+
+            static string V_変える(string p_配列, int p_位置)
+            {
+                return p_配列[..p_位置] + (p_配列[p_位置] == 'A' ? 'C' : 'A') + p_配列[(p_位置 + 1)..];
+            }
+        }
+
+        /// <summary>
+        /// 繋いだ配列と違う続きが、そろっていれば別の道とみ、ばらばらか、わずかな違いだけなら別の道とみない
+        /// </summary>
+        [Fact]
+        public void Is別の道がある_そろった続きだけ()
+        {
+            var (l_繋いだ, l_別) = (Get_乱数配列(120, 31), Get_乱数配列(100, 32));
+            Assert.True(SpanningReadJoiner.Is別の道がある([.. Enumerable.Repeat(l_別, 3)], l_繋いだ));
+            Assert.False(SpanningReadJoiner.Is別の道がある([.. Enumerable.Repeat(l_別, 2)], l_繋いだ));
+            Assert.False(SpanningReadJoiner.Is別の道がある([.. Enumerable.Range(40, 20).Select(static x => Get_乱数配列(100, x))], l_繋いだ));
+            var l_1塩基違い = l_繋いだ[..50] + (l_繋いだ[50] == 'A' ? 'C' : 'A') + l_繋いだ[51..100];
+            Assert.False(SpanningReadJoiner.Is別の道がある([.. Enumerable.Repeat(l_1塩基違い, 10)], l_繋いだ));
+
+            // 同じ塩基の連続の数だけが違う続きは、読みの揺れなので別の道とみない (大きく違う続きと合わせても)
+            var (l_左, l_右) = (Get_乱数配列(20, 33), Get_乱数配列(20, 34));
+            Assert.False(SpanningReadJoiner.Is別の道がある([.. Enumerable.Repeat(l_左 + new string('G', 30) + l_右, 10)], l_左 + new string('G', 10) + l_右 + Get_乱数配列(60, 35)));
+
+            // 3 本がそろっていても、違う続きの 1 割に届かなければ別の道とみない
+            Assert.False(SpanningReadJoiner.Is別の道がある([.. Enumerable.Repeat(l_別, 3), .. Enumerable.Range(100, 40).Select(static x => Get_乱数配列(100, x))], l_繋いだ));
+        }
+
+        /// <summary>
+        /// 相手の錨が端より手前で終わるときは、端に届かないリードも品質によらず数える (リードの外の品質を見に行かない)
+        /// </summary>
+        /// <param name="p_Is逆">リードを逆向きにするか</param>
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Get_繋いだunitig群_相手の錨が端より手前(bool p_Is逆)
+        {
+            // 60 塩基の重なりの 5 番目だけが違う。多くのリードは違う塩基の側で、相手に着かない
+            var (l_前, l_重なり, l_後) = (Get_乱数配列(300, 27), Get_乱数配列(60, 28), Get_乱数配列(300, 29));
+            var l_違う重なり = l_重なり[..5] + (l_重なり[5] == 'A' ? 'C' : 'A') + l_重なり[6..];
+            var l_リード群 = Get_リード群(l_前 + l_重なり + l_後, 10).Concat(Get_リード群(l_前 + l_違う重なり, 60)).Select(x => p_Is逆 ? Util.V_逆相補(x) : x).ToList();
+            _ = Get_結果([l_前 + l_違う重なり, l_重なり + l_後], l_リード群, [.. l_リード群.Select(static x => new string('(', x.Length))], out var l_繋いだ所);
+            Assert.Empty(l_繋いだ所);
+        }
+
+        /// <summary>
         /// 間の塩基が 4 割で違うなら株の混ざりとみて繋がず、1 割なら多数決の塩基で繋ぐ
         /// </summary>
         /// <param name="p_違う数">違う塩基のリードの、位置ごとの数 (全部で 10)</param>
@@ -283,16 +375,25 @@ namespace Tsugiki.Tests.Core.UnitigBuilding
         }
 
         /// <summary>
-        /// リードで繋いだ結果
+        /// リードで繋いだ結果 (品質はどれも高い)
         /// </summary>
         private static List<string> Get_結果(IReadOnlyList<string> p_unitig群, IEnumerable<string> p_リード群, out List<string> p_繋いだ所)
+        {
+            var l_リード群 = p_リード群.ToList();
+            return Get_結果(p_unitig群, l_リード群, [.. l_リード群.Select(static x => new string('I', x.Length))], out p_繋いだ所);
+        }
+
+        /// <summary>
+        /// 品質つきのリードで繋いだ結果
+        /// </summary>
+        private static List<string> Get_結果(IReadOnlyList<string> p_unitig群, List<string> p_リード群, List<string> p_クオリティ群, out List<string> p_繋いだ所)
         {
             ConfigurationManager.A_実行時引数 = new Parameters
             {
                 A_k長 = C_k長,
                 A_スレッド数 = 1
             };
-            return SpanningReadJoiner.Get_繋いだunitig群(p_unitig群, C_k長, p_リード群, out p_繋いだ所);
+            return SpanningReadJoiner.Get_繋いだunitig群(p_unitig群, C_k長, p_リード群, () => p_リード群.Zip(p_クオリティ群, static (x, y) => (x, y, 33)), out p_繋いだ所);
         }
 
         #endregion

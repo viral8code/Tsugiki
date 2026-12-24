@@ -33,6 +33,24 @@ namespace Tsugiki.IO
         }
 
         /// <summary>
+        /// 指定したファイル群のリードを、塩基列とクオリティの組で順に流す
+        /// </summary>
+        /// <param name="p_ファイル群">ファイルのパスと Phred オフセット</param>
+        /// <returns>塩基列、クオリティ、Phred オフセット</returns>
+        public static IEnumerable<(string A_配列, string A_クオリティ, int A_Phredオフセット)> Get_クオリティつきリード列(IReadOnlyList<(string A_パス, int A_Phredオフセット)> p_ファイル群)
+        {
+            foreach (var (l_パス, l_オフセット) in p_ファイル群)
+            {
+                using var l_読み込み = new FastqReader(l_パス);
+                while (l_読み込み.Has続き())
+                {
+                    var (_, l_配列, l_クオリティ) = l_読み込み.Get_次のレコード();
+                    yield return (l_配列, l_クオリティ, l_オフセット);
+                }
+            }
+        }
+
+        /// <summary>
         /// ペアの 2 ファイルを同時に読み進め、塩基列の組を順に流す
         /// </summary>
         /// <param name="p_順リードのパス"></param>
