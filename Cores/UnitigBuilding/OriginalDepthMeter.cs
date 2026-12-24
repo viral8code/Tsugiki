@@ -1,4 +1,6 @@
-﻿using Tsugiki.Commons;
+﻿using System.Collections;
+using System.Collections.Concurrent;
+using Tsugiki.Commons;
 using Tsugiki.IO;
 using Tsugiki.Models.UnitigBuilding;
 using Tsugiki.Utilities;
@@ -23,6 +25,16 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// リードの上で候補を引く頭の長さの上限 (1 つの ulong に収まる長さ)
         /// </summary>
         private const int C_頭の長さの上限 = 31;
+
+        /// <summary>
+        /// 候補の頭かもしれない値を先に絞るビット表の大きさ (ビット数)
+        /// </summary>
+        private const int C_絞る表のビット = 20;
+
+        /// <summary>
+        /// 一度に 1 つのスレッドへ渡すリードの数
+        /// </summary>
+        private const int C_まとめる数 = 4_096;
 
         #endregion
 
@@ -108,13 +120,47 @@ namespace Tsugiki.Cores.UnitigBuilding
             var l_順の回数 = new long[l_番号.Count];
             var l_逆の回数 = new long[l_番号.Count];
             var l_覆い = l_頭の長さ == C_頭の長さの上限 ? ulong.MaxValue >> ((sizeof(ulong) * 8) - (2 * l_頭の長さ)) : (1UL << (2 * l_頭の長さ)) - 1UL;
-            foreach (var l_リード in FastqReader.Get_生リード列(this._パス群))
+            var l_絞る表 = new BitArray(1 << C_絞る表のビット);
+            foreach (var l_値 in l_頭.Keys)
+            {
+                l_絞る表[Get_絞る値(l_値)] = true;
+            }
+
+            // リードを束にして並列に数え、スレッドごとの回数を最後に足す (回数なので、順によらず同じになる)。束を先読みして溜めないよう、1 つずつ渡す
+            _ = Parallel.ForEach(
+                Partitioner.Create(FastqReader.Get_生リード列(this._パス群).Chunk(C_まとめる数), EnumerablePartitionerOptions.NoBuffering),
+                new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, ConfigurationManager.A_実行時引数.A_スレッド数) },
+                () => (A_順: new long[l_番号.Count], A_逆: new long[l_番号.Count]),
+                (l_束, _, l_回数) =>
+                {
+                    foreach (var l_リード in l_束)
+                    {
+                        V_数える_リード(l_リード, l_回数.A_順, l_回数.A_逆);
+                    }
+
+                    return l_回数;
+                },
+                l_回数 =>
+                {
+                    lock (l_番号)
+                    {
+                        for (var l_番 = 0; l_番 < l_順の回数.Length; l_番++)
+                        {
+                            l_順の回数[l_番] += l_回数.A_順[l_番];
+                            l_逆の回数[l_番] += l_回数.A_逆[l_番];
+                        }
+                    }
+                });
+
+            return [.. p_配列群.Select(x => Get_鎖ごとの深さ(x, l_k長, l_番号, l_順の回数, l_逆の回数))];
+
+            void V_数える_リード(string p_リード, long[] p_順, long[] p_逆)
             {
                 var l_値 = 0UL;
                 var l_続いた数 = 0;
-                for (var l_位置 = 0; l_位置 < l_リード.Length; l_位置++)
+                for (var l_位置 = 0; l_位置 < p_リード.Length; l_位置++)
                 {
-                    var l_ID = Util.Get_塩基ID(l_リード[l_位置]);
+                    var l_ID = Util.Get_塩基ID(p_リード[l_位置]);
                     if (l_ID is < Consts.塩基ID.A or > Consts.塩基ID.T)
                     {
                         l_続いた数 = 0;
@@ -124,29 +170,37 @@ namespace Tsugiki.Cores.UnitigBuilding
                     l_値 = ((l_値 << 2) | (uint)(l_ID - 1)) & l_覆い;
                     l_続いた数++;
                     var l_開始 = l_位置 - l_頭の長さ + 1;
-                    if (l_続いた数 < l_頭の長さ || l_開始 + l_k長 > l_リード.Length || !l_頭.TryGetValue(l_値, out var l_一覧))
+                    if (l_続いた数 < l_頭の長さ || l_開始 + l_k長 > p_リード.Length || !l_絞る表[Get_絞る値(l_値)] || !l_頭.TryGetValue(l_値, out var l_一覧))
                     {
                         continue;
                     }
 
-                    var l_部分 = l_リード.AsSpan(l_開始, l_k長);
+                    var l_部分 = p_リード.AsSpan(l_開始, l_k長);
                     foreach (var (l_kmer, l_番号の値, l_Is逆) in l_一覧)
                     {
                         if (l_部分.SequenceEqual(l_kmer))
                         {
-                            (l_Is逆 ? l_逆の回数 : l_順の回数)[l_番号の値]++;
+                            (l_Is逆 ? p_逆 : p_順)[l_番号の値]++;
                             break;
                         }
                     }
                 }
             }
-
-            return [.. p_配列群.Select(x => Get_鎖ごとの深さ(x, l_k長, l_番号, l_順の回数, l_逆の回数))];
         }
 
         #endregion
 
         #region 内部メソッド
+
+        /// <summary>
+        /// 詰めた値を、絞る表の位置にする
+        /// </summary>
+        /// <param name="p_値">詰めた値</param>
+        /// <returns>位置</returns>
+        private static int Get_絞る値(ulong p_値)
+        {
+            return (int)(unchecked(p_値 * 0x9E37_79B9_7F4A_7C15UL) >> (64 - C_絞る表のビット));
+        }
 
         /// <summary>
         /// 配列の k-mer の出現回数の中央値を、両鎖の合計と、配列の向きで見た鎖ごとに求める

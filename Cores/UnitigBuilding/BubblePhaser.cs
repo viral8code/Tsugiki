@@ -93,6 +93,11 @@ namespace Tsugiki.Cores.UnitigBuilding
         public const int C_浅い枝の回数 = 3;
 
         /// <summary>
+        /// 一度に並列に照合する断片の数
+        /// </summary>
+        private const int C_まとめる数 = 8_192;
+
+        /// <summary>
         /// もつれの道の、入口から先に足す塩基の長さの上限 (k の倍数)
         /// </summary>
         public const int C_もつれの長さの倍率 = 3;
@@ -580,7 +585,6 @@ namespace Tsugiki.Cores.UnitigBuilding
                 }
             }
 
-            HashSet<(int A_もつれ, int A_道)> l_もつれの当たり = [];
             // 鎖の中で隣り合う泡の組 (前の泡, 次の泡) → 組の番号
             Dictionary<(int, int), int> l_組の番号 = [];
             foreach (var l_鎖 in p_鎖群)
@@ -593,16 +597,40 @@ namespace Tsugiki.Cores.UnitigBuilding
 
             l_数え.V_用意_組(l_組の番号);
             var l_覆い = ulong.MaxValue >> ((sizeof(ulong) * 8) - (2 * C_窓の長さ));
-            List<(int A_泡, int A_枝, int A_位置, bool A_Is順)> l_当たり = [];
-            HashSet<int> l_深さの当たり = [];
-            foreach (var (l_順リード, l_逆リード) in FastqReader.Get_全ペア塩基列(p_ライブラリ群))
+
+            // 断片を束にして並列に照合し、当たった断片だけを元の順で数えに足す
+            foreach (var l_束 in FastqReader.Get_全ペア塩基列(p_ライブラリ群).Chunk(C_まとめる数))
             {
-                l_当たり.Clear();
-                l_深さの当たり.Clear();
-                l_もつれの当たり.Clear();
+                var l_当たり群 = new 断片の当たり?[l_束.Length];
+                _ = Parallel.For(0, l_束.Length, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, ConfigurationManager.A_実行時引数.A_スレッド数) }, x => l_当たり群[x] = Get_当たり(l_束[x].A_順リード, l_束[x].A_逆リード));
+                foreach (var l_断片 in l_当たり群.OfType<断片の当たり>())
+                {
+                    foreach (var l_窓 in l_断片.A_深さ)
+                    {
+                        l_数え.A_深さの窓[l_窓]++;
+                    }
+
+                    if (l_断片.A_泡.Count > 0)
+                    {
+                        l_数え.V_足す_断片(l_断片.A_泡);
+                    }
+
+                    // 同じもつれの 2 本以上の道に当たった断片 (芯が重なる道どうし) は数えない
+                    foreach (var l_組 in l_断片.A_もつれ.GroupBy(static x => x.A_もつれ).Where(static x => x.Count() == 1))
+                    {
+                        l_数え.A_もつれの道の数[l_組.Key][l_組.First().A_道]++;
+                    }
+                }
+            }
+
+            return l_数え;
+
+            断片の当たり? Get_当たり(string p_順リード, string p_逆リード)
+            {
+                断片の当たり? l_結果 = null;
                 for (var l_リード番 = 0; l_リード番 < 2; l_リード番++)
                 {
-                    var l_リード = l_リード番 == 0 ? l_順リード : l_逆リード;
+                    var l_リード = l_リード番 == 0 ? p_順リード : p_逆リード;
                     var l_値 = 0UL;
                     var l_逆値 = 0UL;
                     var l_続いた数 = 0;
@@ -631,7 +659,7 @@ namespace Tsugiki.Cores.UnitigBuilding
                             {
                                 if (l_開始 + l_芯.Length <= l_リード.Length && l_リード.AsSpan(l_開始, l_芯.Length).SequenceEqual(l_芯))
                                 {
-                                    _ = l_もつれの当たり.Add((l_もつれ, l_道));
+                                    _ = (l_結果 ??= new()).A_もつれ.Add((l_もつれ, l_道));
                                 }
                             }
                         }
@@ -644,34 +672,18 @@ namespace Tsugiki.Cores.UnitigBuilding
 
                         if (l_項目.A_種類 == 窓の種類.深さ)
                         {
-                            _ = l_深さの当たり.Add(l_項目.A_窓の番号);
+                            _ = (l_結果 ??= new()).A_深さ.Add(l_項目.A_窓の番号);
                         }
                         else
                         {
                             // 向きは、窓の正規向きとリード 1 の向きが合うか (リード 2 は相方なので反対向き)
-                            l_当たり.Add((l_項目.A_番号, l_項目.A_枝, (l_リード番 * 1000) + l_位置, l_Is順 == (l_リード番 == 0)));
+                            (l_結果 ??= new()).A_泡.Add((l_項目.A_番号, l_項目.A_枝, (l_リード番 * 1000) + l_位置, l_Is順 == (l_リード番 == 0)));
                         }
                     }
                 }
 
-                foreach (var l_窓 in l_深さの当たり)
-                {
-                    l_数え.A_深さの窓[l_窓]++;
-                }
-
-                if (l_当たり.Count > 0)
-                {
-                    l_数え.V_足す_断片(l_当たり);
-                }
-
-                // 同じもつれの 2 本以上の道に当たった断片 (芯が重なる道どうし) は数えない
-                foreach (var l_組 in l_もつれの当たり.GroupBy(static x => x.A_もつれ).Where(static x => x.Count() == 1))
-                {
-                    l_数え.A_もつれの道の数[l_組.Key][l_組.First().A_道]++;
-                }
+                return l_結果;
             }
-
-            return l_数え;
         }
 
         /// <summary>
@@ -1254,6 +1266,27 @@ namespace Tsugiki.Cores.UnitigBuilding
             {
                 return this._表.TryGetValue(p_値, out p_項目);
             }
+        }
+
+        /// <summary>
+        /// 1 つの断片が当たった窓と芯
+        /// </summary>
+        private sealed class 断片の当たり
+        {
+            /// <summary>
+            /// 泡の枝の窓 (泡・枝・位置・向き)
+            /// </summary>
+            public List<(int A_泡, int A_枝, int A_位置, bool A_Is順)> A_泡 { get; } = [];
+
+            /// <summary>
+            /// 深さの窓の番号
+            /// </summary>
+            public HashSet<int> A_深さ { get; } = [];
+
+            /// <summary>
+            /// もつれの道の芯
+            /// </summary>
+            public HashSet<(int A_もつれ, int A_道)> A_もつれ { get; } = [];
         }
 
         /// <summary>
