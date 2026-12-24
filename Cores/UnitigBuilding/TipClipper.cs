@@ -340,8 +340,18 @@ namespace Tsugiki.Cores.UnitigBuilding
                 // 残った行き止まりの枝のうち、先が別の所の写しのもの (サブゲノム RNA の継ぎ目や PCR のキメラ) は、外しても失う配列がないので刈る
                 using (new StageTimer("junction tips"))
                 {
-                    var l_渡りの枝 = JunctionTipTrimmer.V_刈る(ref l_unitig群, p_索引, p_深さ計);
+                    var l_渡りの枝 = JunctionTipTrimmer.V_刈る(ref l_unitig群, p_索引, p_深さ計, p_Is継ぎ目を繋ぐ);
                     p_渡りの枝?.AddRange(l_渡りの枝);
+                }
+
+                // 両端とも本道に付く浅い渡りは行き止まりにならないので、分岐ごとに深さを比べて外す
+                using (new StageTimer("weak links"))
+                {
+                    var l_外した数 = WeakLinkTrimmer.V_外す(ref l_unitig群, p_索引, p_深さ計);
+                    if (l_外した数 > 0)
+                    {
+                        Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] 分岐で隣の道の {WeakLinkTrimmer.C_浅い比:P0} 以下の深さしかない短い枝を {l_外した数} 本外した"));
+                    }
                 }
             }
 

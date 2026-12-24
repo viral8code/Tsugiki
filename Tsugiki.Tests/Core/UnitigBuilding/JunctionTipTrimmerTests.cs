@@ -138,6 +138,23 @@ namespace Tsugiki.Tests.Core.UnitigBuilding
         }
 
         /// <summary>
+        /// アンプリコンでは、分岐点から先が 35 塩基以下の行き止まりの枝を、本道より深くても、写しがなくても刈る (それより長ければ今までどおり)
+        /// </summary>
+        /// <param name="p_長さ">分岐点から先の長さ</param>
+        /// <param name="p_Isアンプリコン">アンプリコンか</param>
+        /// <param name="p_刈る数">刈る枝の数</param>
+        [Theory]
+        [InlineData(29, true, 1)]
+        [InlineData(36, true, 0)]
+        [InlineData(29, false, 0)]
+        public void V_刈る_プライマーの長さの枝(int p_長さ, bool p_Isアンプリコン, int p_刈る数)
+        {
+            var l_ゲノム = Get_乱数配列(1_000, 42);
+            var l_先 = (l_ゲノム[C_分岐の位置] == 'A' ? "C" : "A") + Get_乱数配列(p_長さ - 1, 43);
+            Assert.Equal(p_刈る数, this.Get_刈った数(l_ゲノム, l_先, C_本道の深さ + 10, out _, p_Isアンプリコン));
+        }
+
+        /// <summary>
         /// 本道と置換だけが違う枝は、ここでは刈らない
         /// </summary>
         [Fact]
@@ -212,6 +229,14 @@ namespace Tsugiki.Tests.Core.UnitigBuilding
         /// </summary>
         private int Get_刈った数(string p_ゲノム, string p_先, int p_枝の深さ, out List<string> p_unitig群, params (string A_配列, int A_深さ)[] p_ほか)
         {
+            return this.Get_刈った数(p_ゲノム, p_先, p_枝の深さ, out p_unitig群, p_Isアンプリコン: false, p_ほか);
+        }
+
+        /// <summary>
+        /// ゲノムの C_分岐の位置 に枝を付けた索引で刈り、刈った枝の数と、残った unitig を返す (アンプリコンかを選ぶ)
+        /// </summary>
+        private int Get_刈った数(string p_ゲノム, string p_先, int p_枝の深さ, out List<string> p_unitig群, bool p_Isアンプリコン, params (string A_配列, int A_深さ)[] p_ほか)
+        {
             ConfigurationManager.A_実行時引数 = new Parameters
             {
                 A_k長 = C_k長,
@@ -232,7 +257,7 @@ namespace Tsugiki.Tests.Core.UnitigBuilding
 
             l_索引.V_適用_カットオフ(1UL);
             p_unitig群 = UnitigBuilder.Get_unitig群(l_索引);
-            return JunctionTipTrimmer.V_刈る(ref p_unitig群, l_索引, new OriginalDepthMeter(l_索引, [])).Count;
+            return JunctionTipTrimmer.V_刈る(ref p_unitig群, l_索引, new OriginalDepthMeter(l_索引, []), p_Isアンプリコン).Count;
         }
 
         #endregion

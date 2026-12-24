@@ -263,7 +263,8 @@ namespace Tsugiki.Tests.Core.UnitigBuilding
             var l_枝 = l_ゲノム[230..300] + Get_乱数配列(31, 66);
             var l_ゲノムのリード = this.Get_リードのファイル((l_ゲノム, 10));
             var l_枝のリード = Path.Combine(this._作業ディレクトリ, "tip.fastq");
-            File.WriteAllLines(l_枝のリード, ["@t", l_枝, "+", new string('I', l_枝.Length), "@u", Util.V_逆相補(l_枝), "+", new string('I', l_枝.Length)]);
+            // 枝は本道 (240 倍ほど) の 7% ほど。5% 以下の枝は、ライブラリがなくても先に外される (WeakLinkTrimmer)
+            File.WriteAllLines(l_枝のリード, Enumerable.Range(0, 9).SelectMany(_ => new[] { "@t", l_枝, "+", new string('I', l_枝.Length), "@u", Util.V_逆相補(l_枝), "+", new string('I', l_枝.Length), }));
             var l_パス = Path.Combine(this._作業ディレクトリ, "all.fastq");
             File.WriteAllLines(l_パス, File.ReadAllLines(l_ゲノムのリード).Concat(File.ReadAllLines(l_枝のリード)));
 

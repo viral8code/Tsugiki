@@ -12,6 +12,8 @@ namespace Tsugiki.Cores.UnitigBuilding
     /// どちらも本道に付いた短い行き止まりの枝になり、本道をそこで切る。深いことがあるので、深さだけでは読み誤りの枝のように刈れない。
     /// 枝の先が組んだ配列の別の所の写しなら、枝を外しても失う配列はないので、本道より浅ければ刈る。
     /// 続きがカットオフに届かずに切れた本物の道は、次の配列の頭とだけ重なる。写しの所の分岐点側に続きがあることを求めて、これを残す。
+    /// タイル状のアンプリコンでは、プライマーが別の場所に付いた産物も、先頭のプライマーの塩基だけが本道と違う行き止まりの枝になる。
+    /// 産物が多ければ本道より深いので、分岐点から先がプライマーの長さ以下の枝は、深さと写しの有無を問わず刈る。
     /// 本道のすぐ近くへ飛ぶ枝は、長さの違う本物の少数派かもしれないので、多数側を通す泡と同じ割合までだけ刈る。
     /// </remarks>
     internal static class JunctionTipTrimmer
@@ -63,20 +65,22 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <param name="p_unitig群">unitig 群 (刈ったら組み直したものに変わる)</param>
         /// <param name="p_索引">信頼できる k-mer 集合 (刈った k-mer はここから消える)</param>
         /// <param name="p_深さ計">深さを測るもの (間引いたなら元のリードで数え直す)</param>
+        /// <param name="p_Isアンプリコン">タイル状のアンプリコンのデータか (真なら、プライマーの長さ以下の枝を深さによらず刈る)</param>
         /// <returns>刈った枝の、分岐点の向こうの道の頭 (どの配列に付いていたかを数えるため)</returns>
-        public static List<string> V_刈る(ref List<string> p_unitig群, TrustedKmerIndex p_索引, OriginalDepthMeter p_深さ計)
+        public static List<string> V_刈る(ref List<string> p_unitig群, TrustedKmerIndex p_索引, OriginalDepthMeter p_深さ計, bool p_Isアンプリコン = false)
         {
             List<string> l_結果 = [];
             for (var l_回 = 0; l_回 < C_最大の回数; l_回++)
             {
-                var l_候補 = Get_候補(p_unitig群, p_索引);
+                var l_候補 = Get_候補(p_unitig群, p_索引, p_Isアンプリコン);
                 var l_深さ群 = p_深さ計.Get_深さ群([.. l_候補.SelectMany(static x => new[] { x.A_枝, x.A_道の頭, })]);
                 var l_刈った数 = 0;
                 for (var l_番 = 0; l_番 < l_候補.Count; l_番++)
                 {
                     var (l_枝, l_道の頭, l_Is近く) = l_候補[l_番];
                     var (l_枝の深さ, l_道の深さ) = (l_深さ群[2 * l_番].A_合計, l_深さ群[(2 * l_番) + 1].A_合計);
-                    if (l_枝の深さ >= l_道の深さ || (l_Is近く && l_枝の深さ > TipClipper.C_通す割合の上限 * (l_枝の深さ + l_道の深さ)))
+                    var l_Isプライマー = p_Isアンプリコン && l_枝.Length - (p_索引.A_k長 - 1) <= TipClipper.C_プライマーの長さ;
+                    if (!l_Isプライマー && (l_枝の深さ >= l_道の深さ || (l_Is近く && l_枝の深さ > TipClipper.C_通す割合の上限 * (l_枝の深さ + l_道の深さ))))
                     {
                         continue;
                     }
@@ -107,8 +111,9 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// </summary>
         /// <param name="p_unitig群">unitig 群</param>
         /// <param name="p_索引">信頼できる k-mer 集合</param>
+        /// <param name="p_Isアンプリコン">タイル状のアンプリコンのデータか</param>
         /// <returns>枝 (分岐点から外へ向かう向き)、分岐点の向こうで最も深い道の頭 (2k-1 塩基まで)、写しの所が本道の近くか</returns>
-        internal static List<(string A_枝, string A_道の頭, bool A_Is近く)> Get_候補(IReadOnlyList<string> p_unitig群, TrustedKmerIndex p_索引)
+        internal static List<(string A_枝, string A_道の頭, bool A_Is近く)> Get_候補(IReadOnlyList<string> p_unitig群, TrustedKmerIndex p_索引, bool p_Isアンプリコン = false)
         {
             var l_k長 = p_索引.A_k長;
             var l_始まり = TipClipper.Get_始まりの表(p_unitig群, l_k長);
@@ -142,6 +147,13 @@ namespace Tsugiki.Cores.UnitigBuilding
             List<(string A_枝, string A_道の頭, bool A_Is近く)> l_候補 = [];
             for (var l_番 = 0; l_番 < l_枝群.Count; l_番++)
             {
+                if (p_Isアンプリコン && l_先群[l_番].Length <= TipClipper.C_プライマーの長さ)
+                {
+                    var l_プライマーの道 = TipClipper.Get_延ばした道(l_始まり, l_枝群[l_番].A_道, (2 * l_k長) - 1, l_k長);
+                    l_候補.Add((l_枝群[l_番].A_枝, l_プライマーの道[..Math.Min(l_プライマーの道.Length, (2 * l_k長) - 1)], false));
+                    continue;
+                }
+
                 // 分岐点の側に続きのない写し (次の配列の頭) が 1 つでもあれば、本物の続きかもしれないので刈らない
                 if (l_写し群[l_番].Count == 0 || l_写し群[l_番].Any(x => x < l_k長 - 1))
                 {
