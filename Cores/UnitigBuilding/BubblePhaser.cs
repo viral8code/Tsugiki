@@ -16,6 +16,7 @@ namespace Tsugiki.Cores.UnitigBuilding
     /// ブロックの中では同じ株の枝を選んで通す。もう一方の株の道はブロックの範囲を別の配列 (少数側) として残す (潰さず切る)。
     /// 連鎖の取れないブロックどうしの組み合わせは分からないので、通した少数側の割合の合計で mixture=possible を付ける (呼び出し側の規則)。
     /// 枝の長さの違う泡 (挿入・欠失) も、入口と出口が 1 つずつなら同じに扱う。深さが前後と合わない泡 (反復の写しの疑い) は切ったまま残す。多数側を通す書き方のときだけ使う。
+    /// 泡と小さいもつれを通し、リードで切れ目を繋いだ後に残る、道の多いもつれと長いもつれは、リードより短い窓に分けて道ごとの支えを数え、最も支えのある道を通す。
     /// </remarks>
     internal static class BubblePhaser
     {
@@ -117,6 +118,36 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// </summary>
         public const int C_芯の余白 = 10;
 
+        /// <summary>
+        /// 広げて探すもつれの道の、入口から先に足す塩基の長さの上限 (k の倍数)
+        /// </summary>
+        public const int C_広いもつれの長さの倍率 = 6;
+
+        /// <summary>
+        /// 広げて探すもつれの道が通る配列の数の上限
+        /// </summary>
+        public const int C_広いもつれの配列の上限 = 12;
+
+        /// <summary>
+        /// 広げて探すもつれの道の数の上限
+        /// </summary>
+        public const int C_広いもつれの道の上限 = 16;
+
+        /// <summary>
+        /// 芯か窓を丸ごと含むリードを数えるときの、長さの上限 (平均リード長に対する割合。長いほど、丸ごと含むリードが減る)
+        /// </summary>
+        public const double C_窓の割合 = 0.6D;
+
+        /// <summary>
+        /// 長い芯を分ける窓をずらす幅 (塩基)
+        /// </summary>
+        public const int C_窓のずらし = 10;
+
+        /// <summary>
+        /// 平均リード長を見積もるのに使うリード対の数
+        /// </summary>
+        private const int C_長さを見る対の数 = 10_000;
+
         #endregion
 
         #region 公開メソッド
@@ -129,8 +160,9 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <param name="p_深さ計">浅い行き止まりの枝の深さを元のリードで測るもの</param>
         /// <param name="p_変異群">本物の違いとみた泡 (通したものと切ったもの)</param>
         /// <param name="p_ライブラリ群">間引く前のリードのライブラリ (順リードと逆リード、シングルエンドは逆リードが空)</param>
+        /// <param name="p_数えられない泡">渡せば、枝を見分ける窓がほかの配列にもあって数えられなかった泡の、枝 (正規向き) をここに足す</param>
         /// <returns>泡の記録 (ブロックにまとめた泡は、ブロックごとに通した記録 1 つに置き換わる)</returns>
-        public static List<変異の泡> Get_相で通した変異(ref List<string> p_unitig群, TrustedKmerIndex p_索引, OriginalDepthMeter p_深さ計, List<変異の泡> p_変異群, IReadOnlyList<(string A_順リード, string A_逆リード)> p_ライブラリ群)
+        public static List<変異の泡> Get_相で通した変異(ref List<string> p_unitig群, TrustedKmerIndex p_索引, OriginalDepthMeter p_深さ計, List<変異の泡> p_変異群, IReadOnlyList<(string A_順リード, string A_逆リード)> p_ライブラリ群, HashSet<string>? p_数えられない泡 = null)
         {
             var l_k長 = p_索引.A_k長;
             if (p_ライブラリ群.Count == 0 || l_k長 < C_窓の長さ)
@@ -140,7 +172,7 @@ namespace Tsugiki.Cores.UnitigBuilding
 
             V_刈る_浅い行き止まり(ref p_unitig群, p_索引, p_深さ計, p_変異群);
             var l_始まり = TipClipper.Get_始まりの表(p_unitig群, l_k長);
-            var l_もつれ群 = Get_もつれ群(p_unitig群, l_始まり, l_k長);
+            var l_もつれ群 = Get_もつれ群(p_unitig群, l_始まり, l_k長, もつれの上限.C_今まで);
             // もつれの中の泡は、もつれとしてまとめて扱う
             HashSet<string> l_もつれの中 = new(l_もつれ群.SelectMany(static x => x.A_中の配列), StringComparer.Ordinal);
             var l_泡群 = Get_泡群(p_変異群, l_始まり, l_k長).Where(x => !l_もつれの中.Contains(UnitigBuilder.Get_正規向き(x.A_記録.A_多数側の道))).Select((x, i) => x with { A_泡番号 = i }).ToList();
@@ -151,6 +183,11 @@ namespace Tsugiki.Cores.UnitigBuilding
 
             var l_鎖群 = Get_泡の鎖(l_泡群);
             var l_鍵 = Get_窓の表(l_泡群, l_鎖群, p_unitig群);
+            foreach (var l_泡 in l_泡群.Where(x => !l_鍵.Has両方の枝の窓(x.A_泡番号)))
+            {
+                p_数えられない泡?.UnionWith([UnitigBuilder.Get_正規向き(l_泡.Get_枝(0)), UnitigBuilder.Get_正規向き(l_泡.Get_枝(1)),]);
+            }
+
             var l_数え = Get_数え(l_鍵, l_泡群.Count, l_鎖群, l_もつれ群, p_ライブラリ群);
             var l_ブロック群 = Get_ブロック群(l_泡群, l_鎖群, l_数え);
             var l_ほどいたもつれ = Get_ほどいたもつれ(l_もつれ群, l_数え);
@@ -222,6 +259,106 @@ namespace Tsugiki.Cores.UnitigBuilding
         }
 
         /// <summary>
+        /// 小さいもつれの決まりから外れた、道の多いもつれ・長いもつれ・数えられなかった泡を、道ごとの支えを数えて通す
+        /// </summary>
+        /// <remarks>
+        /// 入口と出口が 1 つずつなので、どの道を通しても別の場所は繋がない。違う所がリードより長いと、道を丸ごと含むリードがない。
+        /// そこで、k より長い窓をずらして並べ、窓ごとの断片の最も少ない数を道の支えとする。窓より離れた違いどうしの組み合わせは確かめられない
+        /// (連鎖の取れないブロックどうしと同じ)。
+        /// リードで切れ目を繋いだ後に残ったものだけを扱う。先に通すと、リードで繋いで本体に書けていた少数派の株が、多数派の道に置き換わる (HIV-1 で起きた)。
+        /// リードで繋いだ所は k-mer のグラフに戻せないので、組み上げた配列の上で繋ぐ。
+        /// 入口と出口は、リードで切れ目を繋ぐときと同じ長さ以上のものに限る (宿主などの短い断片どうしを延ばさないため)。
+        /// </remarks>
+        /// <param name="p_unitig群">リードで切れ目を繋いだ後の unitig 群 (通したら変わる)</param>
+        /// <param name="p_k長">k 長</param>
+        /// <param name="p_深さ計">深さを測るもの</param>
+        /// <param name="p_変異群">泡の記録</param>
+        /// <param name="p_ライブラリ群">間引く前のリードのライブラリ</param>
+        /// <param name="p_数えられない泡">単純な泡のうち、ここで扱うものの枝 (正規向き)</param>
+        /// <returns>泡の記録 (通したものを足す)</returns>
+        public static List<変異の泡> Get_広いもつれを通した変異(ref List<string> p_unitig群, int p_k長, OriginalDepthMeter p_深さ計, List<変異の泡> p_変異群, IReadOnlyList<(string A_順リード, string A_逆リード)> p_ライブラリ群, HashSet<string> p_数えられない泡)
+        {
+            if (p_ライブラリ群.Count == 0 || p_k長 < C_窓の長さ)
+            {
+                return p_変異群;
+            }
+
+            var l_k長 = p_k長;
+            var l_もつれ群 = Get_もつれ群(p_unitig群, TipClipper.Get_始まりの表(p_unitig群, l_k長), l_k長, もつれの上限.C_広い)
+                .Where(x => Math.Min(x.A_入口.Length, x.A_出口.Length) >= SpanningReadJoiner.C_長さの倍数 * l_k長)
+                .Where(x => !x.Is単純な泡 || (x.A_道群.Any(y => p_数えられない泡.Contains(UnitigBuilder.Get_正規向き(y.A_配列))) && Is泡の深さが合う(x, p_深さ計)))
+                .ToList();
+            if (l_もつれ群.Count == 0)
+            {
+                return p_変異群;
+            }
+
+            var l_平均リード長 = FastqReader.Get_全ペア塩基列(p_ライブラリ群).Take(C_長さを見る対の数).SelectMany(static x => new[] { x.A_順リード.Length, x.A_逆リード.Length, }).Where(static x => x > 0).DefaultIfEmpty(0).Average();
+            var l_窓群 = l_もつれ群.Select(x => Get_道ごとの窓(x, l_平均リード長, l_k長)).ToList();
+            var l_数 = Get_窓ごとの断片数([.. l_窓群.SelectMany(static x => x).SelectMany(static x => x).Distinct(StringComparer.Ordinal)], p_ライブラリ群);
+            var l_ブロック番号 = p_変異群.Select(static x => x.A_相のブロック).DefaultIfEmpty(0).Max();
+            List<変異の泡> l_記録群 = [];
+            HashSet<string> l_使った配列 = new(StringComparer.Ordinal);
+            HashSet<string> l_通した泡 = new(StringComparer.Ordinal);
+            var l_今の配列 = p_unitig群.GroupBy(UnitigBuilder.Get_正規向き, StringComparer.Ordinal).Where(static x => x.Count() == 1).ToDictionary(static x => x.Key, static x => x.First(), StringComparer.Ordinal);
+            // もつれの中に別のもつれがあれば、外側を先に通す
+            foreach (var l_番 in Enumerable.Range(0, l_もつれ群.Count).OrderByDescending(x => l_もつれ群[x].A_中の配列.Count).ThenBy(static x => x))
+            {
+                var l_もつれ = l_もつれ群[l_番];
+                if (l_窓群[l_番].Count == 0 || l_もつれ.A_中の配列.Append(UnitigBuilder.Get_正規向き(l_もつれ.A_入口)).Append(UnitigBuilder.Get_正規向き(l_もつれ.A_出口)).Any(x => l_使った配列.Contains(x) || !l_今の配列.ContainsKey(x)))
+                {
+                    continue;
+                }
+
+                var l_支え = l_窓群[l_番].Select(x => x.Min(y => l_数[y])).ToArray();
+                if (l_窓群[l_番].All(static x => x.Count == 1))
+                {
+                    l_支え = Get_長さで補正した数(l_支え, [.. l_窓群[l_番].Select(static x => x[0].Length)], l_平均リード長);
+                }
+
+                var l_通す = Array.IndexOf(l_支え, l_支え.Max());
+                Logger.V_出力_そのまま(FormattableString.Invariant($"[Debug] 広いもつれ (道 {l_支え.Length} 本、長さ {l_もつれ.A_道群[l_通す].A_配列.Length}、窓 {l_窓群[l_番][l_通す].Count} 個 x {l_窓群[l_番][l_通す][0].Length} bp) の道ごとの支え {string.Join('/', l_支え)}"));
+                if (l_支え[l_通す] < C_泡の最小断片数)
+                {
+                    continue;
+                }
+
+                l_ブロック番号++;
+                l_使った配列.UnionWith(l_もつれ.A_中の配列);
+                V_繋ぐ(l_今の配列, l_もつれ.A_入口, l_もつれ.A_道群[l_通す].A_配列, l_もつれ.A_出口, l_k長);
+                if (l_もつれ.Is単純な泡)
+                {
+                    l_通した泡.UnionWith(l_もつれ.A_中の配列);
+                }
+
+                // 窓に分けて数えた道は、窓の組み合わせだけが違うものがいくつもできるので、まだ書いていない窓を持つ道だけを少数側にする
+                HashSet<string> l_書いた窓 = new(l_窓群[l_番][l_通す], StringComparer.Ordinal);
+                var l_Is同点 = l_支え.Where((_, i) => i != l_通す).Max() >= C_同点の割合 * l_支え.Sum();
+                foreach (var l_道 in Enumerable.Range(0, l_支え.Length).Where(x => x != l_通す && l_支え[x] >= C_対角の各形の下限).OrderByDescending(x => l_支え[x]).ThenBy(static x => x))
+                {
+                    if (l_窓群[l_番][l_道].All(l_書いた窓.Contains))
+                    {
+                        continue;
+                    }
+
+                    l_書いた窓.UnionWith(l_窓群[l_番][l_道]);
+                    l_記録群.Add(new 変異の泡(l_もつれ.A_道群[l_通す].A_配列, l_もつれ.A_道群[l_道].A_配列, 泡の種類.その他, l_支え[l_通す], l_支え[l_道], A_Is通した: true) { A_相のブロック = l_ブロック番号, A_Is同点 = l_Is同点 });
+                }
+
+                Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] 相のブロック {l_ブロック番号}: 道 {l_支え.Length} 本の広いもつれを、支えの断片 {l_支え[l_通す]} の道に通した (長さ {l_もつれ.A_道群[l_通す].A_配列.Length}{(l_Is同点 ? ", 同点" : string.Empty)})"));
+            }
+
+            if (l_使った配列.Count == 0)
+            {
+                return p_変異群;
+            }
+
+            // 繋いだ配列は、元の入口と出口のどれから引いても同じものになる。通さなかった道と枝は除く
+            p_unitig群 = [.. p_unitig群.Where(x => !l_使った配列.Contains(UnitigBuilder.Get_正規向き(x))).Select(x => l_今の配列.TryGetValue(UnitigBuilder.Get_正規向き(x), out var l_配列) ? l_配列 : x).DistinctBy(static x => x, ReferenceEqualityComparer.Instance).Order(StringComparer.Ordinal)];
+            return [.. p_変異群.Where(x => x.A_Is通した || !l_通した泡.Contains(UnitigBuilder.Get_正規向き(x.A_多数側の道))), .. l_記録群];
+        }
+
+        /// <summary>
         /// 断片の数えから、隣り合う 2 つの泡が 2 つの株にきれいに分かれているかを決める
         /// </summary>
         /// <param name="p_形ごとの数">[前の泡の枝, 次の泡の枝] ごとの断片の数</param>
@@ -270,6 +407,164 @@ namespace Tsugiki.Cores.UnitigBuilding
         #endregion
 
         #region 内部メソッド
+
+        /// <summary>
+        /// 入口の配列と出口の配列を、通す道で 1 本に繋ぐ
+        /// </summary>
+        /// <param name="p_今の配列">元の配列 (正規向き) → それを含む今の配列 (ここが変わる)</param>
+        /// <param name="p_入口">入口の配列 (向きつき)</param>
+        /// <param name="p_道">道 (入口の末尾 k-1 塩基から出口の先頭 k-1 塩基まで)</param>
+        /// <param name="p_出口">出口の配列 (向きつき)</param>
+        /// <param name="p_k長">k 長</param>
+        private static void V_繋ぐ(Dictionary<string, string> p_今の配列, string p_入口, string p_道, string p_出口, int p_k長)
+        {
+            var (l_前, l_後) = (p_今の配列[UnitigBuilder.Get_正規向き(p_入口)], p_今の配列[UnitigBuilder.Get_正規向き(p_出口)]);
+            var l_前の向き = l_前.EndsWith(p_入口, StringComparison.Ordinal) ? l_前 : Util.V_逆相補(l_前);
+            var l_後の向き = l_後.StartsWith(p_出口, StringComparison.Ordinal) ? l_後 : Util.V_逆相補(l_後);
+            // 同じ配列の両端なら、端の k-1 塩基が重なる環になる
+            var l_繋いだ = UnitigBuilder.Get_正規向き(ReferenceEquals(l_前, l_後) ? l_前の向き + p_道[(p_k長 - 1)..] : l_前の向き + p_道[(p_k長 - 1)..] + l_後の向き[(p_k長 - 1)..]);
+            foreach (var l_鍵 in p_今の配列.Where(x => ReferenceEquals(x.Value, l_前) || ReferenceEquals(x.Value, l_後)).Select(static x => x.Key).ToList())
+            {
+                p_今の配列[l_鍵] = l_繋いだ;
+            }
+        }
+
+        /// <summary>
+        /// 単純な泡の 2 本の枝の深さの和が、前後の配列の深さと合うか (合わなければ反復の写しの疑い)
+        /// </summary>
+        /// <param name="p_もつれ">単純な泡</param>
+        /// <param name="p_深さ計">深さを測るもの</param>
+        /// <returns>合えば真</returns>
+        private static bool Is泡の深さが合う(もつれ p_もつれ, OriginalDepthMeter p_深さ計)
+        {
+            var l_深さ = p_深さ計.Get_深さ群([p_もつれ.A_道群[0].A_配列, p_もつれ.A_道群[1].A_配列, p_もつれ.A_入口[^Math.Min(p_もつれ.A_入口.Length, C_深さの窓の数)..], p_もつれ.A_出口[..Math.Min(p_もつれ.A_出口.Length, C_深さの窓の数)],]);
+            return Is深さが合う(l_深さ[0].A_合計 + l_深さ[1].A_合計, l_深さ[2].A_合計, l_深さ[3].A_合計);
+        }
+
+        /// <summary>
+        /// もつれの道ごとに、丸ごと含む断片を数える配列 (芯がリードに収まれば芯だけ、長ければずらして並べた窓) を作る
+        /// </summary>
+        /// <param name="p_もつれ">もつれ</param>
+        /// <param name="p_平均リード長">平均リード長</param>
+        /// <param name="p_k長">k 長</param>
+        /// <returns>道ごとの配列 (リードが短くて k より長い窓が取れなければ空)</returns>
+        private static List<List<string>> Get_道ごとの窓(もつれ p_もつれ, double p_平均リード長, int p_k長)
+        {
+            var l_芯群 = Enumerable.Range(0, p_もつれ.A_道群.Count).Select(p_もつれ.Get_芯の範囲).ToList();
+            var l_窓長 = (int)(C_窓の割合 * p_平均リード長);
+            if (l_芯群.Max(static x => x.A_終わり - x.A_始まり) <= l_窓長)
+            {
+                return [.. l_芯群.Select((x, i) => new List<string> { p_もつれ.A_道群[i].A_配列[x.A_始まり..x.A_終わり], })];
+            }
+
+            if (l_窓長 < p_k長 + C_窓のずらし)
+            {
+                return [];
+            }
+
+            // 芯が窓より短い道は、入口と出口の配列も使って窓の長さまで広げる
+            var l_前 = p_もつれ.A_入口[..^(p_k長 - 1)];
+            l_前 = l_前[^Math.Min(l_前.Length, l_窓長)..];
+            var l_後 = p_もつれ.A_出口[(p_k長 - 1)..];
+            l_後 = l_後[..Math.Min(l_後.Length, l_窓長)];
+            List<List<string>> l_結果 = [];
+            for (var l_道 = 0; l_道 < l_芯群.Count; l_道++)
+            {
+                var l_配列 = l_前 + p_もつれ.A_道群[l_道].A_配列 + l_後;
+                var (l_始まり, l_終わり) = (l_芯群[l_道].A_始まり + l_前.Length, l_芯群[l_道].A_終わり + l_前.Length);
+                if (l_終わり - l_始まり < l_窓長)
+                {
+                    l_始まり = Math.Max(0, Math.Min(l_始まり - ((l_窓長 - (l_終わり - l_始まり)) / 2), l_配列.Length - l_窓長));
+                    l_終わり = Math.Min(l_配列.Length, l_始まり + l_窓長);
+                }
+
+                List<string> l_窓群 = [];
+                for (var l_位置 = l_始まり; l_位置 + l_窓長 < l_終わり; l_位置 += C_窓のずらし)
+                {
+                    l_窓群.Add(l_配列.Substring(l_位置, l_窓長));
+                }
+
+                l_窓群.Add(l_配列[Math.Max(0, l_終わり - l_窓長)..l_終わり]);
+                l_結果.Add(l_窓群);
+            }
+
+            return l_結果;
+        }
+
+        /// <summary>
+        /// 元のリードを 1 回読み、配列ごとに、それを丸ごと含む断片 (リード対) を数える
+        /// </summary>
+        /// <param name="p_配列群">探す配列 (C_窓の長さ 以上)</param>
+        /// <param name="p_ライブラリ群">ライブラリ</param>
+        /// <returns>配列 → 断片の数</returns>
+        private static Dictionary<string, int> Get_窓ごとの断片数(List<string> p_配列群, IReadOnlyList<(string A_順リード, string A_逆リード)> p_ライブラリ群)
+        {
+            Dictionary<ulong, List<(int A_番, string A_配列)>> l_頭 = [];
+            for (var l_番 = 0; l_番 < p_配列群.Count; l_番++)
+            {
+                foreach (var l_向き in new[] { p_配列群[l_番], Util.V_逆相補(p_配列群[l_番]), })
+                {
+                    if (ReadStartCounter.Get_詰めた値(l_向き, 0, C_窓の長さ) is { } l_値)
+                    {
+                        if (!l_頭.TryGetValue(l_値, out var l_一覧))
+                        {
+                            l_一覧 = [];
+                            l_頭[l_値] = l_一覧;
+                        }
+
+                        l_一覧.Add((l_番, l_向き));
+                    }
+                }
+            }
+
+            var l_数 = new int[p_配列群.Count];
+            var l_覆い = ulong.MaxValue >> ((sizeof(ulong) * 8) - (2 * C_窓の長さ));
+            foreach (var l_束 in FastqReader.Get_全ペア塩基列(p_ライブラリ群).Chunk(C_まとめる数))
+            {
+                _ = Parallel.ForEach(l_束, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, ConfigurationManager.A_実行時引数.A_スレッド数) }, x =>
+                {
+                    HashSet<int>? l_当たり = null;
+                    V_探す(x.A_順リード, ref l_当たり);
+                    V_探す(x.A_逆リード, ref l_当たり);
+                    foreach (var l_番 in l_当たり ?? [])
+                    {
+                        _ = Interlocked.Increment(ref l_数[l_番]);
+                    }
+                });
+            }
+
+            return p_配列群.Zip(l_数).ToDictionary(static x => x.First, static x => x.Second, StringComparer.Ordinal);
+
+            void V_探す(string p_リード, ref HashSet<int>? p_当たり)
+            {
+                var l_値 = 0UL;
+                var l_続いた数 = 0;
+                for (var l_位置 = 0; l_位置 < p_リード.Length; l_位置++)
+                {
+                    var l_ID = Util.Get_塩基ID(p_リード[l_位置]);
+                    if (l_ID is < Consts.塩基ID.A or > Consts.塩基ID.T)
+                    {
+                        l_続いた数 = 0;
+                        continue;
+                    }
+
+                    l_値 = ((l_値 << 2) | (uint)(l_ID - 1)) & l_覆い;
+                    if (++l_続いた数 < C_窓の長さ || !l_頭.TryGetValue(l_値, out var l_一覧))
+                    {
+                        continue;
+                    }
+
+                    var l_開始 = l_位置 - C_窓の長さ + 1;
+                    foreach (var (l_番, l_配列) in l_一覧)
+                    {
+                        if (l_開始 + l_配列.Length <= p_リード.Length && p_リード.AsSpan(l_開始, l_配列.Length).SequenceEqual(l_配列))
+                        {
+                            _ = (p_当たり ??= []).Add(l_番);
+                        }
+                    }
+                }
+            }
+        }
 
         /// <summary>
         /// 分岐点から出て 2k-1 塩基以内で行き止まり、元のリードの深さが隣の道の C_浅い枝の比 以下の枝と、本物の違いとみなかった泡のそのくらい浅い側を刈る
@@ -806,8 +1101,9 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <param name="p_unitig群">unitig 群</param>
         /// <param name="p_始まり">始まりの表</param>
         /// <param name="p_k長">k 長</param>
+        /// <param name="p_上限">扱うもつれの大きさの上限</param>
         /// <returns>もつれ</returns>
-        private static List<もつれ> Get_もつれ群(List<string> p_unitig群, Dictionary<string, List<string>> p_始まり, int p_k長)
+        private static List<もつれ> Get_もつれ群(List<string> p_unitig群, Dictionary<string, List<string>> p_始まり, int p_k長, もつれの上限 p_上限)
         {
             List<もつれ> l_結果 = [];
             HashSet<string> l_見た = new(StringComparer.Ordinal);
@@ -815,7 +1111,7 @@ namespace Tsugiki.Cores.UnitigBuilding
             {
                 foreach (var l_入口 in new[] { l_unitig, Util.V_逆相補(l_unitig), })
                 {
-                    if (TipClipper.Get_続き(p_始まり, l_入口, p_k長).Count < 2 || Get_もつれ(l_入口, p_始まり, p_k長) is not { } l_もつれ)
+                    if (TipClipper.Get_続き(p_始まり, l_入口, p_k長).Count < 2 || Get_もつれ(l_入口, p_始まり, p_k長, p_上限) is not { } l_もつれ)
                     {
                         continue;
                     }
@@ -838,12 +1134,13 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <param name="p_入口">入口の配列 (向きつき、末尾から先が分かれる)</param>
         /// <param name="p_始まり">始まりの表</param>
         /// <param name="p_k長">k 長</param>
+        /// <param name="p_上限">扱うもつれの大きさの上限</param>
         /// <returns>もつれ (閉じていなければ null)</returns>
-        private static もつれ? Get_もつれ(string p_入口, Dictionary<string, List<string>> p_始まり, int p_k長)
+        private static もつれ? Get_もつれ(string p_入口, Dictionary<string, List<string>> p_始まり, int p_k長, もつれの上限 p_上限)
         {
-            // 入口から、足した塩基が C_もつれの長さの倍率 * k 以下・配列の数が上限以下の道を全部たどる
+            // 入口から、足した塩基と配列の数が上限以下の道を全部たどる
             List<List<string>> l_道群 = [];
-            var l_長さの上限 = C_もつれの長さの倍率 * p_k長;
+            var l_長さの上限 = p_上限.A_長さの倍率 * p_k長;
             var l_Is大きすぎ = false;
             void V_たどる(List<string> p_道, int p_長さ)
             {
@@ -853,10 +1150,10 @@ namespace Tsugiki.Cores.UnitigBuilding
                 }
 
                 var l_続き = TipClipper.Get_続き(p_始まり, p_道.Count == 0 ? p_入口 : p_道[^1], p_k長);
-                if (l_続き.Count == 0 || p_長さ > l_長さの上限 || p_道.Count >= C_もつれの配列の上限)
+                if (l_続き.Count == 0 || p_長さ > l_長さの上限 || p_道.Count >= p_上限.A_配列の数)
                 {
                     l_道群.Add(p_道);
-                    l_Is大きすぎ |= l_道群.Count > 4 * C_もつれの道の上限;
+                    l_Is大きすぎ |= l_道群.Count > 4 * p_上限.A_道の数;
                     return;
                 }
 
@@ -876,11 +1173,11 @@ namespace Tsugiki.Cores.UnitigBuilding
             // 中の配列から外へ出て行き止まる短い枝 (少数の株の道の、カットオフ未満で途切れた端など) は、道でなく枝として除く
             bool Is短い行き止まり(string p_配列, bool p_Is後ろ)
             {
-                return p_配列.Length <= (2 * p_k長) - 1 && TipClipper.Get_続き(p_始まり, p_Is後ろ ? p_配列 : Util.V_逆相補(p_配列), p_k長).Count == 0;
+                return p_配列.Length <= (p_上限.A_枝の長さの倍率 * p_k長) - 1 && TipClipper.Get_続き(p_始まり, p_Is後ろ ? p_配列 : Util.V_逆相補(p_配列), p_k長).Count == 0;
             }
 
             HashSet<string> l_枝 = new(StringComparer.Ordinal);
-            foreach (var l_枝の道 in l_道群.Where(x => x.Count >= 2 && Is短い行き止まり(x[^1], p_Is後ろ: true)).ToList())
+            foreach (var l_枝の道 in l_道群.Where(x => x.Count >= (p_上限.A_Is広い ? 1 : 2) && Is短い行き止まり(x[^1], p_Is後ろ: true)).ToList())
             {
                 _ = l_枝.Add(l_枝の道[^1]);
                 _ = l_道群.Remove(l_枝の道);
@@ -891,22 +1188,23 @@ namespace Tsugiki.Cores.UnitigBuilding
                 return null;
             }
 
-            // 出口は、すべての道が通る最初の配列 (最も短い道の順で探す)
+            // 出口は、すべての道が通る最初の配列 (最も短い道の順で探す)。
+            // 広げて探すときは、入口のすぐ次は出口にしない (入口から行き止まりの枝だけが出て、共通の短い配列を挟んでから道が分かれるとき、手前の継ぎ目も一緒に通すため)
             var l_最短 = l_道群.MinBy(static x => x.Count)!;
-            var l_出口 = l_最短.FirstOrDefault(x => l_道群.All(y => y.Contains(x, StringComparer.Ordinal)));
+            var l_出口 = l_最短.FirstOrDefault(x => l_道群.All(y => y.IndexOf(x) >= (p_上限.A_Is広い ? 1 : 0)));
             if (l_出口 is null)
             {
                 return null;
             }
 
             List<List<string>> l_中の並び = [.. l_道群.Select(x => x.Take(x.IndexOf(l_出口)).ToList()).DistinctBy(static x => string.Join('|', x), StringComparer.Ordinal)];
-            if (l_中の並び.Count > C_もつれの道の上限 || l_中の並び.Any(static x => x.Count == 0))
+            if (l_中の並び.Count > p_上限.A_道の数 || l_中の並び.Any(static x => x.Count == 0))
             {
                 return null;
             }
 
-            // 道が 2 本で、どちらも 1 つの配列だけの単純な泡は、泡として扱う (ここでは 3 本以上の道か、枝の付いた絡みだけ)
-            if (l_中の並び.Count < 2 || (l_中の並び.Count == 2 && l_枝.Count == 0 && l_中の並び.All(static x => x.Count == 1)))
+            // 道が 2 本で、どちらも 1 つの配列だけの単純な泡は、泡として扱う (ここでは 3 本以上の道か、枝の付いた絡みだけ。広げて探すときは、呼び出し側が選ぶ)
+            if (l_中の並び.Count < 2 || (!p_上限.A_Is広い && l_中の並び.Count == 2 && l_枝.Count == 0 && l_中の並び.All(static x => x.Count == 1)))
             {
                 return null;
             }
@@ -1084,6 +1382,27 @@ namespace Tsugiki.Cores.UnitigBuilding
         }
 
         /// <summary>
+        /// 扱うもつれの大きさの上限
+        /// </summary>
+        /// <param name="A_道の数">道の数</param>
+        /// <param name="A_配列の数">1 本の道が通る配列の数</param>
+        /// <param name="A_長さの倍率">入口から先に足す塩基の長さ (k の倍数)</param>
+        /// <param name="A_枝の長さの倍率">行き止まりの枝とみる長さ (k の倍数。これより短いもの)</param>
+        /// <param name="A_Is広い">入口から直に出る行き止まりの枝も枝とみて、単純な泡も返すか</param>
+        private sealed record もつれの上限(int A_道の数, int A_配列の数, int A_長さの倍率, int A_枝の長さの倍率, bool A_Is広い)
+        {
+            /// <summary>
+            /// 泡と一緒に数える小さいもつれ
+            /// </summary>
+            public static readonly もつれの上限 C_今まで = new(C_もつれの道の上限, C_もつれの配列の上限, C_もつれの長さの倍率, 2, false);
+
+            /// <summary>
+            /// 泡を通した後に、広げて探すもつれ
+            /// </summary>
+            public static readonly もつれの上限 C_広い = new(C_広いもつれの道の上限, C_広いもつれの配列の上限, C_広いもつれの長さの倍率, 3, true);
+        }
+
+        /// <summary>
         /// もつれの 1 本の道
         /// </summary>
         /// <param name="A_配列">道 (入口の末尾 k-1 塩基から出口の先頭 k-1 塩基まで)</param>
@@ -1100,6 +1419,11 @@ namespace Tsugiki.Cores.UnitigBuilding
         private sealed record もつれ(string A_入口, string A_出口, List<もつれの道> A_道群, List<string> A_中の配列)
         {
             /// <summary>
+            /// 道が 2 本で、中の配列がその 2 本だけの単純な泡か
+            /// </summary>
+            public bool Is単純な泡 => this.A_道群.Count == 2 && this.A_中の配列.Count == 2 && this.A_道群.All(static x => x.A_中の配列.Count == 1);
+
+            /// <summary>
             /// 道の芯 (道どうしの最初に違う塩基の C_芯の余白 塩基前から、最後に違う塩基の C_芯の余白 塩基後まで)
             /// </summary>
             /// <remarks>
@@ -1110,13 +1434,24 @@ namespace Tsugiki.Cores.UnitigBuilding
             /// <returns>芯</returns>
             public string Get_芯(int p_道)
             {
+                var (l_始まり, l_終わり) = this.Get_芯の範囲(p_道);
+                return this.A_道群[p_道].A_配列[l_始まり..l_終わり];
+            }
+
+            /// <summary>
+            /// 道の中の芯の範囲
+            /// </summary>
+            /// <param name="p_道">道の番号</param>
+            /// <returns>始まりと終わり (終わりは含まない)</returns>
+            public (int A_始まり, int A_終わり) Get_芯の範囲(int p_道)
+            {
                 var l_最短 = this.A_道群.Min(static x => x.A_配列.Length);
                 var l_頭から = Enumerable.Range(0, l_最短).TakeWhile(i => this.A_道群.All(x => x.A_配列[i] == this.A_道群[0].A_配列[i])).Count();
                 var l_末尾から = Enumerable.Range(1, l_最短).TakeWhile(i => this.A_道群.All(x => x.A_配列[^i] == this.A_道群[0].A_配列[^i])).Count();
                 var l_配列 = this.A_道群[p_道].A_配列;
                 var l_始まり = Math.Max(0, Math.Min(l_頭から, l_最短 - l_末尾から) - C_芯の余白);
                 var l_終わり = Math.Min(l_配列.Length, l_配列.Length - Math.Min(l_末尾から, l_最短 - l_頭から) + C_芯の余白);
-                return l_配列[l_始まり..Math.Max(l_終わり, l_始まり + C_窓の長さ)];
+                return (l_始まり, Math.Max(l_終わり, l_始まり + C_窓の長さ));
             }
         }
 

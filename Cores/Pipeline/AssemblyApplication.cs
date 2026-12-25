@@ -304,7 +304,8 @@ namespace Tsugiki.Cores.Pipeline
             List<string> l_埋めた道 = [];
             List<string> l_渡りの枝 = [];
             List<string> l_浅い配列 = [];
-            var l_刈ったunitig群 = TipClipper.Get_先端を刈ったunitig群(l_kmerインデックス, l_深さ計, p_引数.A_変異の書き方 == 変異の書き方.通す, out var l_潰した泡, out var l_変異, out var l_折り返し, p_引数.A_ライブラリ群, p_引数.A_Isアンプリコン, l_埋めた道, l_渡りの枝, l_浅い配列);
+            HashSet<string> l_数えられない泡 = new(StringComparer.Ordinal);
+            var l_刈ったunitig群 = TipClipper.Get_先端を刈ったunitig群(l_kmerインデックス, l_深さ計, p_引数.A_変異の書き方 == 変異の書き方.通す, out var l_潰した泡, out var l_変異, out var l_折り返し, p_引数.A_ライブラリ群, p_引数.A_Isアンプリコン, l_埋めた道, l_渡りの枝, l_浅い配列, l_数えられない泡);
             l_kmerインデックス.V_解放_控え();
             var l_unitig群 = FigureEightSplitter.Get_8の字を分けたunitig群(l_刈ったunitig群, p_引数.A_k長);
             List<string> l_リードで繋いだ所 = [];
@@ -315,6 +316,12 @@ namespace Tsugiki.Cores.Pipeline
                 {
                     var l_ファイル群 = KmerCounting.Get_ファイル群(p_引数);
                     l_unitig群 = SpanningReadJoiner.Get_繋いだunitig群(l_unitig群, p_引数.A_k長, FastqReader.Get_生リード列([.. l_ファイル群.Select(static x => x.A_パス)]), () => FastqReader.Get_クオリティつきリード列(l_ファイル群), out l_リードで繋いだ所);
+                }
+
+                // それでも残る、入口と出口が 1 つずつの広いもつれは、道ごとのリードの支えで通す
+                using (new StageTimer("phase tangles"))
+                {
+                    l_変異 = BubblePhaser.Get_広いもつれを通した変異(ref l_unitig群, p_引数.A_k長, l_深さ計, l_変異, p_引数.A_ライブラリ群, l_数えられない泡);
                 }
             }
 
