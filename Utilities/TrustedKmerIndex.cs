@@ -209,6 +209,19 @@ namespace Tsugiki.Utilities
             }
         }
 
+        /// <summary>
+        /// カウンタを持たない (数え終えた k-mer だけを入れる) 索引を作る
+        /// </summary>
+        /// <param name="p_k長">k-mer の長さ</param>
+        private TrustedKmerIndex(int p_k長)
+        {
+            this._k長 = p_k長;
+            this._Is小経路使用 = this._k長 <= 32;
+            this._Is中経路使用 = this._k長 is > 32 and <= 64;
+            this._Is長経路使用 = this._k長 is > 64 and <= C_パック値のk上限;
+            this._一時ディレクトリ = string.Empty;
+        }
+
         #endregion
 
         #region 公開メソッド
@@ -454,6 +467,35 @@ namespace Tsugiki.Utilities
         public ulong Get_控えカバレッジ_正規形(KmerKey p_正規形)
         {
             return this._控えkmer_大?.GetValueOrDefault(p_正規形, 0UL) ?? 0UL;
+        }
+
+        /// <summary>
+        /// 控えた k-mer のうち、出現回数が下限以上で、信頼できる k-mer 集合に無いものだけを、信頼できる k-mer とした別の索引を作る
+        /// </summary>
+        /// <param name="p_下限">出現回数の下限</param>
+        /// <returns>控えを持たない索引 (この索引は変わらない)</returns>
+        public TrustedKmerIndex Get_控えから作る索引(ulong p_下限)
+        {
+            var l_索引 = new TrustedKmerIndex(this._k長);
+            if (this._Is小経路使用)
+            {
+                l_索引._信頼kmer_小 = this._控えkmer_小?.Where(x => x.Value >= p_下限 && !this._信頼kmer_小!.ContainsKey(x.Key)).ToDictionary() ?? [];
+            }
+            else if (this._Is中経路使用)
+            {
+                l_索引._信頼kmer_中 = this._控えkmer_中?.Where(x => x.Value >= p_下限 && !this._信頼kmer_中!.ContainsKey(x.Key)).ToDictionary() ?? [];
+            }
+            else if (this._Is長経路使用)
+            {
+                l_索引._信頼kmer_長 = (this._控えkmer_長 ?? []).Where(x => x.Value >= p_下限 && !this._信頼kmer_長!.ContainsKey(x.Key)).ToDictionary(UInt128組比較器.C_既定);
+            }
+            else
+            {
+                l_索引._信頼kmer_大 = this._控えkmer_大?.Where(x => x.Value >= p_下限 && !this._信頼kmer_大!.ContainsKey(x.Key)).ToDictionary() ?? [];
+            }
+
+            l_索引.V_作り直し_ふるい();
+            return l_索引;
         }
 
         /// <summary>

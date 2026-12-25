@@ -39,6 +39,11 @@
         public int A_埋めた数 { get; init; }
 
         /// <summary>
+        /// 配列の中で、カットオフに届かない浅い所を別に組んで足した配列の数
+        /// </summary>
+        public int A_浅い配列の数 { get; init; }
+
+        /// <summary>
         /// 配列の中で、切れ目の両側を 1 本で含むリードで繋いだ所の数
         /// </summary>
         public int A_リードで繋いだ数 { get; init; }

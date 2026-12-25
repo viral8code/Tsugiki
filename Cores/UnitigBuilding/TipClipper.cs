@@ -154,8 +154,9 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <param name="p_Is継ぎ目を繋ぐ">真なら、k-1 塩基より短く重なる行き止まりの端どうし (タイル状のアンプリコンの継ぎ目) を繋ぐ</param>
         /// <param name="p_埋めた道">渡せば、カットオフに届かない隙間を埋めた道をここに足す (どの配列に入ったかを数えるため)</param>
         /// <param name="p_渡りの枝">渡せば、先が別の所の写しだった枝の、分岐点の向こうの道の頭をここに足す (どの配列に付いていたかを数えるため)</param>
+        /// <param name="p_浅い配列">渡せば、カットオフに届かない浅い所を別に組んで足し、足した配列をここに足す</param>
         /// <returns>枝を刈り泡を片付けた後の unitig 群 (序数順)</returns>
-        public static List<string> Get_先端を刈ったunitig群(TrustedKmerIndex p_索引, OriginalDepthMeter p_深さ計, bool p_Is多数側を通す, out List<潰した泡> p_潰した泡, out List<変異の泡> p_変異, out List<string> p_折り返し, IReadOnlyList<(string A_順リード, string A_逆リード)>? p_ライブラリ群 = null, bool p_Is継ぎ目を繋ぐ = false, List<string>? p_埋めた道 = null, List<string>? p_渡りの枝 = null)
+        public static List<string> Get_先端を刈ったunitig群(TrustedKmerIndex p_索引, OriginalDepthMeter p_深さ計, bool p_Is多数側を通す, out List<潰した泡> p_潰した泡, out List<変異の泡> p_変異, out List<string> p_折り返し, IReadOnlyList<(string A_順リード, string A_逆リード)>? p_ライブラリ群 = null, bool p_Is継ぎ目を繋ぐ = false, List<string>? p_埋めた道 = null, List<string>? p_渡りの枝 = null, List<string>? p_浅い配列 = null)
         {
             var l_unitig群 = UnitigBuilder.Get_unitig群(p_索引);
             p_潰した泡 = [];
@@ -351,6 +352,15 @@ namespace Tsugiki.Cores.UnitigBuilding
                     if (l_外した数 > 0)
                     {
                         Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] 分岐で隣の道の {WeakLinkTrimmer.C_浅い比:P0} 以下の深さしかない短い枝を {l_外した数} 本外した"));
+                    }
+                }
+
+                // 浅い所はリードが足りていてもカットオフで落ちるので、控えの k-mer だけで別に組んで足す (アンプリコンは端で深さが急に変わるので使わない)
+                if (!p_Is継ぎ目を繋ぐ && p_浅い配列 is not null)
+                {
+                    using (new StageTimer("shallow regions"))
+                    {
+                        p_浅い配列.AddRange(ShallowRegionAssembler.V_足す(ref l_unitig群, p_索引, p_深さ計, p_ライブラリ群));
                     }
                 }
             }
