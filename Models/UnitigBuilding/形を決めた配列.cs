@@ -44,6 +44,11 @@
         public int A_浅い配列の数 { get; init; }
 
         /// <summary>
+        /// 出力に乗らなかったリードだけを、小さい k で別に組んだ配列か
+        /// </summary>
+        public bool A_Is残りから組んだ { get; init; }
+
+        /// <summary>
         /// 配列の中で、切れ目の両側を 1 本で含むリードで繋いだ所の数
         /// </summary>
         public int A_リードで繋いだ数 { get; init; }

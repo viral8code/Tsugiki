@@ -67,6 +67,11 @@ namespace Tsugiki.Cores.Pipeline
         /// </summary>
         private const string C_短いリードの拾い直しのkmer作業ディレクトリ名 = "kmer_short_rescue";
 
+        /// <summary>
+        /// 出力に乗らなかったリードを組むときの k-mer カウンタの置き場の名前
+        /// </summary>
+        private const string C_残りのkmer作業ディレクトリ名 = "kmer_leftover";
+
         #endregion
 
         #region 公開メソッド
@@ -261,6 +266,7 @@ namespace Tsugiki.Cores.Pipeline
             var (l_配列群, l_変異, l_組み上げのファイル群) = Get_形を決めた配列群と変異(p_引数, p_一時ディレクトリ, p_リード長);
             l_変異 = [.. l_変異, .. Get_短いリードで拾い直した変異(p_引数, p_一時ディレクトリ, l_配列群, l_変異, l_組み上げのファイル群)];
             l_配列群 = Get_少数側を足した配列群(l_配列群, l_変異, p_引数.A_k長);
+            l_配列群 = [.. l_配列群, .. Get_残りから組んだ配列群(p_引数, p_一時ディレクトリ, l_配列群)];
 
             var l_出力パス = Path.Combine(p_一時ディレクトリ, Consts.Unitigファイル名);
             using (var l_書き込み = new FastaWriter(l_出力パス))
@@ -272,6 +278,29 @@ namespace Tsugiki.Cores.Pipeline
             }
 
             Logger.V_出力(メッセージID.Unitigを書き出した, l_配列群.Count, l_出力パス);
+        }
+
+        /// <summary>
+        /// 出力に乗らなかったリードだけを小さい k で組み、足す配列を返す (多数側を通す書き方で、タイル状のアンプリコンでないときだけ)
+        /// </summary>
+        /// <param name="p_引数">実行時引数</param>
+        /// <param name="p_一時ディレクトリ">一時ディレクトリ</param>
+        /// <param name="p_配列群">少数側まで足した配列群</param>
+        /// <returns>足す配列群</returns>
+        private static List<形を決めた配列> Get_残りから組んだ配列群(Parameters p_引数, string p_一時ディレクトリ, List<形を決めた配列> p_配列群)
+        {
+            if (p_引数.A_変異の書き方 != 変異の書き方.通す || p_引数.A_Isアンプリコン)
+            {
+                return [];
+            }
+
+            using var l_計測 = new StageTimer($"leftover reads k={LeftoverAssembler.C_k長}");
+            var l_結果 = LeftoverAssembler.Get_残りの組み立て([.. p_配列群.Select(static x => x.A_配列)], LeftoverAssembler.Get_対群(p_引数), Path.Combine(p_一時ディレクトリ, C_残りのkmer作業ディレクトリ名), Math.Max(1, p_引数.A_スレッド数));
+            var l_始め = FormattableString.Invariant($"[Info] 出力の配列に乗らないリード {l_結果.A_残った数:N0} 本 (組) を k={LeftoverAssembler.C_k長} で別に組んだ: ");
+            Logger.V_出力_そのまま(l_始め + (l_結果.A_見送った長さ > 0L
+                ? FormattableString.Invariant($"{LeftoverAssembler.C_足す最短} bp 以上の配列が合わせて {l_結果.A_見送った長さ:N0} bp になり、出力の合計より長いので、宿主のゲノムなどが薄く混ざっているとみて足さない")
+                : FormattableString.Invariant($"{LeftoverAssembler.C_足す最短} bp 以上の配列 {l_結果.A_足す配列群.Count} 本 (合わせて {l_結果.A_足す配列群.Sum(static x => (long)x.Length):N0} bp) を leftover=true の印で足した (浅い分節のほか、宿主や混入のこともある)")));
+            return [.. l_結果.A_足す配列群.Select(static x => new 形を決めた配列(x, 配列の形.断片) { A_Is残りから組んだ = true })];
         }
 
         /// <summary>
@@ -532,6 +561,11 @@ namespace Tsugiki.Cores.Pipeline
                 _ = l_見出し.Append(FormattableString.Invariant($" shallow={p_配列.A_浅い配列の数}"));
             }
 
+            if (p_配列.A_Is残りから組んだ)
+            {
+                _ = l_見出し.Append(" leftover=true");
+            }
+
             if (p_配列.A_リードで繋いだ数 > 0)
             {
                 _ = l_見出し.Append(FormattableString.Invariant($" spanned={p_配列.A_リードで繋いだ数}"));
@@ -755,7 +789,7 @@ namespace Tsugiki.Cores.Pipeline
         /// <param name="p_一時ディレクトリ">一時ディレクトリ</param>
         private static void V_削除_中間ファイル(string p_一時ディレクトリ)
         {
-            foreach (var l_名前 in new[] { C_kmer作業ディレクトリ名, C_塩基列控えの置き場所名, C_間引いたリードの置き場所名, C_間引いた後のkmer作業ディレクトリ名, AdapterTrimmer.C_置き場所名, })
+            foreach (var l_名前 in new[] { C_kmer作業ディレクトリ名, C_塩基列控えの置き場所名, C_間引いたリードの置き場所名, C_間引いた後のkmer作業ディレクトリ名, C_残りのkmer作業ディレクトリ名, AdapterTrimmer.C_置き場所名, })
             {
                 var l_パス = Path.Combine(p_一時ディレクトリ, l_名前);
                 if (Directory.Exists(l_パス))
