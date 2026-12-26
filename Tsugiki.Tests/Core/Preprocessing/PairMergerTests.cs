@@ -150,6 +150,25 @@ namespace Tsugiki.Tests.Core.Preprocessing
         }
 
         /// <summary>
+        /// 組の少ない鍵は、ほとんどの組がすでに繋がるライブラリで、3 組以上かつ鍵の組の半分以上が同じ長さのときだけ足す
+        /// </summary>
+        [Theory]
+        [InlineData(3, 4, 100, 130, true)]
+        [InlineData(2, 2, 100, 130, false)]
+        [InlineData(3, 7, 100, 130, false)]
+        [InlineData(3, 4, 60, 130, false)]
+        public void Get_少ない型群_半分以上が繋がるライブラリだけ(int p_同じ長さ, int p_鍵の組, int p_繋がる数, int p_総数, bool p_Is足す)
+        {
+            Dictionary<string, Dictionary<int, int>> l_回数 = new() { ["多"] = new() { [400] = p_繋がる数, [390] = 4 }, ["少"] = new() { [403] = p_同じ長さ } };
+            var l_型 = PairMerger.Get_型群(l_回数, new Dictionary<string, Dictionary<int, int>>(), _ => p_総数);
+            Assert.Equal([("多", 400, false)], l_型);
+
+            // 型が決まった鍵 (多) の 390 塩基は、3 組以上あっても足さない
+            var l_足す型 = PairMerger.Get_少ない型群(l_型, l_回数, new Dictionary<string, Dictionary<int, int>>(), l_回数, x => x == "少" ? p_鍵の組 : 5, p_総数);
+            Assert.Equal(p_Is足す ? [("少", 403, false)] : [], l_足す型);
+        }
+
+        /// <summary>
         /// 重なり p_重なり 塩基の組を、正しいもの p_正しい数 と、R1 の途中が 1 塩基欠けたもの p_欠けた数 だけ数えて、繋ぐ長さを決める
         /// </summary>
         private static HashSet<(string A_鍵, int A_長さ, bool A_Is短い)> Get_型群(int p_重なり, int p_正しい数, int p_欠けた数)

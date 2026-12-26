@@ -19,6 +19,8 @@ namespace Tsugiki.Cores.Preprocessing
     /// 重なりが C_重なりの下限 に届かない組は、C_短い重なりの下限 塩基以上なら、同じ鍵の組 (重ならないものも含む) の C_短い型の下限割合 以上が
     /// 同じ断片の長さになるときだけ繋ぐ。候補の中の割合で決めると、本当の重なりが下限にわずかに足りない所で、
     /// 挿入・欠失で重なりが伸びたリードだけが候補に残り、誤った長さで繋がる。
+    /// 深さが数組しかないアンプリコンは C_型の下限数 に届かない。ライブラリの組の C_少ない型を見る割合 以上がすでに繋がるときだけ、
+    /// 型の決まらない鍵を C_少ない型の下限数 組と C_少ない型の重なりの下限 塩基の重なりで決め直す。
     /// 繋いだ配列は R1 に書き、R2 は品質を最低にして書く (アダプターを切った組と同じく、k-mer の数えと間引きでは使わず 1 断片に 1 票。
     /// 塩基列は残すので、リードの始まりの積み上がりと鎖ごとの深さには R2 も数える)。
     /// 重なりが k-1 塩基以上ある組は、繋がなくても重なりをまたぐ k-mer がリードにあるので触らない (k-mer の数え方を変えないため)。
@@ -52,6 +54,21 @@ namespace Tsugiki.Cores.Preprocessing
         /// 繋ぐ断片の長さとみなすのに要る、その鍵とその長さの組の数の下限
         /// </summary>
         public const int C_型の下限数 = 5;
+
+        /// <summary>
+        /// ほとんどの組が同じ位置から始まるライブラリで、組の少ない鍵に使う、同じ長さの組の数の下限
+        /// </summary>
+        public const int C_少ない型の下限数 = 3;
+
+        /// <summary>
+        /// 組の少ない鍵で数える重なりの塩基数の下限 (組が少ない分、たまたま合わない長さを求める)
+        /// </summary>
+        public const int C_少ない型の重なりの下限 = 16;
+
+        /// <summary>
+        /// 組の少ない鍵を見るのに要る、いまの型で繋がる組がライブラリの全部の組に占める割合の下限 (断片化したライブラリを除く)
+        /// </summary>
+        public const double C_少ない型を見る割合 = 0.5D;
 
         /// <summary>
         /// 繋ぐ断片の長さとみなすのに要る、その鍵の候補の組に占める割合の下限
@@ -232,6 +249,35 @@ namespace Tsugiki.Cores.Preprocessing
             return l_型;
         }
 
+        /// <summary>
+        /// ほとんどの組が同じ位置から始まるライブラリで、組が少なくて型の決まらなかった鍵の (鍵, 長さ) を決める
+        /// </summary>
+        /// <param name="p_型">決まっている (鍵, 長さ)</param>
+        /// <param name="p_長い回数">C_重なりの下限 以上で重なる組の、鍵ごと・断片の長さごとの数</param>
+        /// <param name="p_短い回数">短い重なりの組の、鍵ごと・断片の長さごとの数</param>
+        /// <param name="p_十分な回数">C_少ない型の重なりの下限 以上で重なる組の、鍵ごと・断片の長さごとの数</param>
+        /// <param name="Get_全部の組">鍵から、重ならないものも含めた組の数を返す関数</param>
+        /// <param name="p_総数">ライブラリの全部の組の数</param>
+        /// <returns>足す (鍵, 長さ)。いまの型で繋がる組が C_少ない型を見る割合 に届かなければ空</returns>
+        public static HashSet<(string A_鍵, int A_長さ, bool A_Is短い)> Get_少ない型群(IReadOnlySet<(string A_鍵, int A_長さ, bool A_Is短い)> p_型, IReadOnlyDictionary<string, Dictionary<int, int>> p_長い回数, IReadOnlyDictionary<string, Dictionary<int, int>> p_短い回数, IReadOnlyDictionary<string, Dictionary<int, int>> p_十分な回数, Func<string, int> Get_全部の組, long p_総数)
+        {
+            var l_繋がる数 = p_型.Sum(x => (long)Get_数(p_長い回数, x.A_鍵, x.A_長さ) + (x.A_Is短い ? Get_数(p_短い回数, x.A_鍵, x.A_長さ) : 0));
+            if (p_型.Count == 0 || l_繋がる数 < C_少ない型を見る割合 * p_総数)
+            {
+                return [];
+            }
+
+            var l_決まった鍵 = p_型.Select(static x => x.A_鍵).ToHashSet(StringComparer.Ordinal);
+            return [.. p_十分な回数.Where(x => !l_決まった鍵.Contains(x.Key))
+                .SelectMany(x => x.Value.Where(y => y.Value >= C_少ない型の下限数 && y.Value >= C_短い型の下限割合 * Get_全部の組(x.Key))
+                    .OrderByDescending(static y => y.Value).ThenBy(static y => y.Key).Take(1).Select(y => (x.Key, y.Key, false)))];
+
+            static int Get_数(IReadOnlyDictionary<string, Dictionary<int, int>> p_回数, string p_鍵, int p_長さ)
+            {
+                return p_回数.TryGetValue(p_鍵, out var l_長さ別) ? l_長さ別.GetValueOrDefault(p_長さ) : 0;
+            }
+        }
+
         #endregion
 
         #region 内部メソッド
@@ -262,11 +308,14 @@ namespace Tsugiki.Cores.Preprocessing
         {
             Dictionary<string, Dictionary<int, int>> l_長い回数 = new(StringComparer.Ordinal);
             Dictionary<string, Dictionary<int, int>> l_短い回数 = new(StringComparer.Ordinal);
+            Dictionary<string, Dictionary<int, int>> l_十分な回数 = new(StringComparer.Ordinal);
+            var l_総数 = 0L;
 
             // 断片化したライブラリでは鍵がほとんど組の数だけあるので、全部の組は鍵の要約値で数える (衝突しても数が増えて、繋がない側に倒れるだけ)
             Dictionary<ulong, int> l_全部の組 = [];
             V_読む_組(p_順リード, p_逆リード, (l_束1, l_束2, l_組数) =>
             {
+                l_総数 += l_組数;
                 var l_結果 = new (string? A_鍵, ulong A_要約, int A_重なり)[l_組数];
                 _ = Parallel.For(0, l_組数, Get_並列(), i =>
                 {
@@ -289,18 +338,33 @@ namespace Tsugiki.Cores.Preprocessing
                         continue;
                     }
 
-                    var l_回数 = l_重なり >= C_重なりの下限 ? l_長い回数 : l_短い回数;
-                    if (!l_回数.TryGetValue(l_鍵, out var l_長さ別))
-                    {
-                        l_長さ別 = [];
-                        l_回数[l_鍵] = l_長さ別;
-                    }
-
                     var l_長さ = l_束1[l_番号].A_配列.Length + l_束2[l_番号].A_配列.Length - l_重なり;
-                    l_長さ別[l_長さ] = l_長さ別.GetValueOrDefault(l_長さ) + 1;
+                    V_数える(l_重なり >= C_重なりの下限 ? l_長い回数 : l_短い回数, l_鍵, l_長さ);
+                    if (l_重なり >= C_少ない型の重なりの下限)
+                    {
+                        V_数える(l_十分な回数, l_鍵, l_長さ);
+                    }
                 }
             });
-            return Get_型群(l_長い回数, l_短い回数, x => l_全部の組[Get_要約(x)]);
+            var l_型 = Get_型群(l_長い回数, l_短い回数, Get_全部の組);
+            l_型.UnionWith(Get_少ない型群(l_型, l_長い回数, l_短い回数, l_十分な回数, Get_全部の組, l_総数));
+            return l_型;
+
+            int Get_全部の組(string p_鍵)
+            {
+                return l_全部の組[Get_要約(p_鍵)];
+            }
+
+            static void V_数える(Dictionary<string, Dictionary<int, int>> p_回数, string p_鍵, int p_長さ)
+            {
+                if (!p_回数.TryGetValue(p_鍵, out var l_長さ別))
+                {
+                    l_長さ別 = [];
+                    p_回数[p_鍵] = l_長さ別;
+                }
+
+                l_長さ別[p_長さ] = l_長さ別.GetValueOrDefault(p_長さ) + 1;
+            }
         }
 
         /// <summary>
