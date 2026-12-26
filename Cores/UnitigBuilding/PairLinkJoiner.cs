@@ -161,6 +161,14 @@ namespace Tsugiki.Cores.UnitigBuilding
             public bool A_Isグラフの道 { get; set; }
         }
 
+        /// <summary>
+        /// 入口と出口が同じ数だけある反復
+        /// </summary>
+        /// <param name="A_配列">反復の配列</param>
+        /// <param name="A_入口群">反復の頭へ続く配列 (反復へ向かう向き)</param>
+        /// <param name="A_出口群">反復の末尾から続く配列 (反復から出る向き)</param>
+        private sealed record 反復(string A_配列, List<string> A_入口群, List<string> A_出口群);
+
         #endregion
 
         #region 公開メソッド
@@ -191,13 +199,13 @@ namespace Tsugiki.Cores.UnitigBuilding
                 l_今 = l_次;
             }
 
-            if (p_繋いだ所.Count == 0)
+            // 間に使った短い配列は、次の周の道にも要るので、最後にまとめて除く
+            if (p_繋いだ所.Count > 0)
             {
-                return l_今;
+                l_今 = Get_含まれる小片を除いたunitig群(p_unitig群, l_今, p_k長);
             }
 
-            // 間に使った短い配列は、次の周の道にも要るので、最後にまとめて除く
-            return Get_含まれる小片を除いたunitig群(p_unitig群, l_今, p_k長);
+            return Get_反復を通したunitig群(l_今, p_k長, p_組の列, p_深さを測る, l_控え, p_繋いだ所) ?? l_今;
         }
 
         /// <summary>
@@ -355,6 +363,132 @@ namespace Tsugiki.Cores.UnitigBuilding
         }
 
         /// <summary>
+        /// 入口と出口の組がリード対で 1 対 1 に決まる反復を、写しごとに通して繋ぐ
+        /// </summary>
+        /// <remarks>
+        /// 何か所かの写しが 1 本に潰れた反復が 3k 塩基以上あると、その反復も対の相手に数えられ、間に長い配列がある道にもなるので、上の周では繋がらない。
+        /// そこで反復を外して対を数え直す。写しの数だけある組がすべて決まるときだけ繋ぎ、1 つでも決まらない反復には触らない。
+        /// </remarks>
+        /// <param name="p_unitig群">unitig 群</param>
+        /// <param name="p_k長">k 長</param>
+        /// <param name="p_組の列">リード対を読み直す手段</param>
+        /// <param name="p_深さを測る">深さを測る手段</param>
+        /// <param name="p_控え">前の周までに読んだもの (ここに足す)</param>
+        /// <param name="p_繋いだ所">繋いだ所の配列 (ここに足す)</param>
+        /// <returns>繋いだ後の unitig 群 (使い切った反復は除く)。繋ぐ所がなければ null</returns>
+        private static List<string>? Get_反復を通したunitig群(List<string> p_unitig群, int p_k長, Func<IEnumerable<(string A_順リード, string A_逆リード)>> p_組の列, Func<IReadOnlyList<string>, IReadOnlyList<double>> p_深さを測る, 控え p_控え, List<string> p_繋いだ所)
+        {
+            using var l_計測 = new StageTimer("pair repeats");
+            var l_反復群 = Get_反復群(p_unitig群, p_k長);
+            if (l_反復群.Count == 0)
+            {
+                return null;
+            }
+
+            if (p_控え.A_頭の対群.Count == 0)
+            {
+                p_控え.A_頭の対群.AddRange(Get_頭の対群(p_組の列()));
+            }
+
+            // 挿入長の幅は、反復を外しても外さなくてもほとんど変わらないので、先に測って長すぎる反復を落とす
+            var l_全部の長い群 = p_unitig群.Where(x => x.Length >= SpanningReadJoiner.C_長さの倍数 * p_k長).ToList();
+            var (_, _, l_長さの上限) = Get_候補群(l_全部の長い群, Get_目印(l_全部の長い群, p_unitig群), p_控え.A_頭の対群);
+            _ = l_反復群.RemoveAll(x => x.A_配列.Length > l_長さの上限);
+            var l_反復の配列 = l_反復群.Select(static x => x.A_配列).ToHashSet(StringComparer.Ordinal);
+            _ = l_反復群.RemoveAll(x => x.A_入口群.Concat(x.A_出口群).Any(y => l_反復の配列.Contains(UnitigBuilder.Get_正規向き(y))));
+            if (l_反復群.Count == 0)
+            {
+                return null;
+            }
+
+            l_反復の配列 = l_反復群.Select(static x => x.A_配列).ToHashSet(StringComparer.Ordinal);
+            var l_長い群 = l_全部の長い群.Where(x => !l_反復の配列.Contains(UnitigBuilder.Get_正規向き(x))).ToList();
+            var l_端群 = l_長い群.SelectMany(static x => new[] { x, Util.V_逆相補(x), }).ToList();
+            var l_端の番号 = Enumerable.Range(0, l_端群.Count).GroupBy(x => l_端群[x], StringComparer.Ordinal).ToDictionary(static x => x.Key, static x => x.First(), StringComparer.Ordinal);
+            var (l_候補群, l_下, l_上) = Get_候補群(l_長い群, Get_目印(l_長い群, p_unitig群), p_控え.A_頭の対群);
+            var l_候補の表 = l_候補群.ToDictionary(static x => (x.A_端1, x.A_端2));
+
+            List<(反復 A_反復, List<候補> A_組群)> l_決まった群 = [];
+            foreach (var l_反復 in l_反復群)
+            {
+                List<候補> l_組群 = [];
+                foreach (var (l_入口, l_出口) in l_反復.A_入口群.SelectMany(_ => l_反復.A_出口群, static (x, y) => (x, y)))
+                {
+                    var (l_端1, l_端2) = (l_端の番号[l_入口], l_端の番号[l_出口] ^ 1);
+                    if (!l_候補の表.TryGetValue((Math.Min(l_端1, l_端2), Math.Max(l_端1, l_端2)), out var l_候補))
+                    {
+                        continue;
+                    }
+
+                    var l_長さ = l_候補.A_長さの和 + l_反復.A_配列.Length - (2 * (p_k長 - 1));
+                    if (l_長さ >= l_下 && l_長さ <= l_上)
+                    {
+                        l_候補.A_間 = (l_端1 < l_端2 ? l_反復.A_配列 : Util.V_逆相補(l_反復.A_配列))[(p_k長 - 1)..];
+                        l_候補.A_重なり = p_k長 - 1;
+                        l_候補.A_Isグラフの道 = true;
+                        l_組群.Add(l_候補);
+                    }
+                }
+
+                // 組の数が写しの数と同じで、どの端も 1 回ずつなら、入口と出口は 1 対 1 に決まっている
+                if (l_組群.Count == l_反復.A_入口群.Count && l_組群.SelectMany(static x => new[] { x.A_端1, x.A_端2, }).Distinct().Count() == 2 * l_組群.Count)
+                {
+                    l_決まった群.Add((l_反復, l_組群));
+                }
+            }
+
+            if (l_決まった群.Count == 0)
+            {
+                return null;
+            }
+
+            HashSet<候補> l_繋いだ組 = [];
+            var l_結果 = Get_端を繋いだunitig群(p_unitig群, l_長い群, l_端群, [.. l_決まった群.SelectMany(static x => x.A_組群)], p_k長, p_控え.A_深さ, p_深さを測る, p_繋いだ所, static x => $"リード対 {x.A_組数} 組が結ぶ", static _ => "入口と出口の組が 1 対 1 に決まる反復の", [.. l_決まった群.Select(static x => x.A_組群)], l_繋いだ組);
+            if (l_結果 is null)
+            {
+                return null;
+            }
+
+            var l_使い切った = l_決まった群.Where(x => x.A_組群.All(l_繋いだ組.Contains)).Select(static x => x.A_反復.A_配列).ToHashSet(StringComparer.Ordinal);
+            return [.. l_結果.Where(x => !l_使い切った.Contains(UnitigBuilder.Get_正規向き(x)))];
+        }
+
+        /// <summary>
+        /// 入口と出口が同じ数 (2 つ以上) あり、どれも長く、その反復だけに続く配列を集める
+        /// </summary>
+        /// <param name="p_unitig群">unitig 群</param>
+        /// <param name="p_k長">k 長</param>
+        /// <returns>反復 (配列は正規の向き)</returns>
+        private static List<反復> Get_反復群(List<string> p_unitig群, int p_k長)
+        {
+            var l_始まり = TipClipper.Get_始まりの表(p_unitig群, p_k長);
+            List<反復> l_結果 = [];
+            foreach (var l_配列 in p_unitig群.Where(x => x.Length >= SpanningReadJoiner.C_長さの倍数 * p_k長).Select(UnitigBuilder.Get_正規向き))
+            {
+                var (l_出口群, l_逆の入口群) = (Get_次(l_配列), Get_次(Util.V_逆相補(l_配列)));
+                if (l_出口群.Count < 2 || l_出口群.Count != l_逆の入口群.Count)
+                {
+                    continue;
+                }
+
+                // 末尾が反復に続く端は、入口も出口も、反復のほかに続く先がなく、すべて別の端であること
+                var l_端群 = l_逆の入口群.Concat(l_出口群).Select(Util.V_逆相補).ToList();
+                if (l_端群.Distinct(StringComparer.Ordinal).Count() == l_端群.Count
+                    && l_端群.All(x => x.Length >= SpanningReadJoiner.C_長さの倍数 * p_k長 && Get_次(x).Count == 1 && !string.Equals(UnitigBuilder.Get_正規向き(x), l_配列, StringComparison.Ordinal)))
+                {
+                    l_結果.Add(new 反復(l_配列, [.. l_逆の入口群.Select(Util.V_逆相補)], l_出口群));
+                }
+            }
+
+            return l_結果;
+
+            List<string> Get_次(string p_配列)
+            {
+                return l_始まり.TryGetValue(p_配列[^(p_k長 - 1)..], out var l_一覧) ? l_一覧 : [];
+            }
+        }
+
+        /// <summary>
         /// 決まった端の組のうち、深さの合うものを繋ぐ (リード対の段と、k を下げて繋ぐ段が使う)
         /// </summary>
         /// <param name="p_unitig群">unitig 群</param>
@@ -367,8 +501,10 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <param name="p_繋いだ所">繋いだ所の配列 (ここに足す)</param>
         /// <param name="p_根拠">ログに書く、相手を決めた根拠</param>
         /// <param name="p_道の種類">ログに書く、道の種類</param>
+        /// <param name="p_まとまり群">すべて繋がるときだけ繋ぐ組のまとまり (なければ null)</param>
+        /// <param name="p_繋いだ組">繋いだ組を残す先 (要らなければ null)</param>
         /// <returns>繋いだ後の unitig 群。繋ぐ所がなければ null</returns>
-        internal static List<string>? Get_端を繋いだunitig群(List<string> p_unitig群, List<string> p_長い群, List<string> p_端群, List<候補> p_決まった群, int p_k長, Dictionary<string, double> p_深さの控え, Func<IReadOnlyList<string>, IReadOnlyList<double>> p_深さを測る, List<string> p_繋いだ所, Func<候補, string> p_根拠, Func<候補, string> p_道の種類)
+        internal static List<string>? Get_端を繋いだunitig群(List<string> p_unitig群, List<string> p_長い群, List<string> p_端群, List<候補> p_決まった群, int p_k長, Dictionary<string, double> p_深さの控え, Func<IReadOnlyList<string>, IReadOnlyList<double>> p_深さを測る, List<string> p_繋いだ所, Func<候補, string> p_根拠, Func<候補, string> p_道の種類, List<List<候補>>? p_まとまり群 = null, HashSet<候補>? p_繋いだ組 = null)
         {
             var l_番号群 = p_決まった群.SelectMany(static x => new[] { x.A_端1 >> 1, x.A_端2 >> 1, }).Distinct().Order().ToList();
             var l_測る群 = l_番号群.Select(x => p_長い群[x]).Where(x => !p_深さの控え.ContainsKey(x)).ToList();
@@ -379,10 +515,20 @@ namespace Tsugiki.Cores.UnitigBuilding
 
             var l_深さ = l_番号群.ToDictionary(static x => x, x => p_深さの控え[p_長い群[x]]);
             var l_相手 = Get_繋ぎ(p_決まった群, l_深さ);
+            // 深さや輪の決まりで一部だけが外れるまとまりは、まとまりごと外して選び直す
+            var l_残り = p_まとまり群 ?? [];
+            while (l_残り.Find(x => !x.All(l_相手.ContainsValue)) is { } l_外す)
+            {
+                l_残り = [.. l_残り.Where(x => x != l_外す)];
+                l_相手 = Get_繋ぎ([.. l_残り.SelectMany(static x => x)], l_深さ);
+            }
+
             if (l_相手.Count == 0)
             {
                 return null;
             }
+
+            p_繋いだ組?.UnionWith(l_相手.Values);
 
             foreach (var l_繋ぎ in l_相手.Values.Distinct().OrderBy(static x => x.A_端1))
             {

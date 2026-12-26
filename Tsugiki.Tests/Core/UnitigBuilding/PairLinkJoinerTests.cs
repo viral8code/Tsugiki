@@ -174,6 +174,67 @@ namespace Tsugiki.Tests.Core.UnitigBuilding
             Assert.Equal(1_220, Assert.Single(Get_繋いだ結果(l_unitig群, Get_対(l_二周[..1_500]), null, out _)).Length);
         }
 
+        /// <summary>
+        /// 3k 塩基以上の反復でも、入口と出口の組が対で決まれば、写しごとに通す。使い切った反復は残らない
+        /// </summary>
+        /// <param name="p_反復長">反復の長さ (挿入長は 140〜160)</param>
+        /// <param name="p_Is通す">通すか (挿入長より長ければ通さない)</param>
+        [Theory]
+        [InlineData(80, true)]
+        [InlineData(200, false)]
+        public void 長い反復は入口と出口の組が決まれば写しごとに通す(int p_反復長, bool p_Is通す)
+        {
+            var l_反復 = Get_乱数配列(p_反復長, 3);
+            string[] l_ゲノム群 = [Get_乱数配列(400, 1) + l_反復 + Get_乱数配列(400, 2), Get_乱数配列(400, 4) + l_反復 + Get_乱数配列(400, 5),];
+            string[] l_unitig群 = [.. Get_両側(l_ゲノム群[0], 400, 400 + p_反復長), .. Get_両側(l_ゲノム群[1], 400, 400 + p_反復長), Util.V_逆相補(l_反復),];
+            var l_結果 = Get_繋いだ結果(l_unitig群, Get_対(l_ゲノム群), null, out var l_所);
+            Assert.Equal(p_Is通す ? l_ゲノム群.Select(UnitigBuilder.Get_正規向き).Order(StringComparer.Ordinal) : l_unitig群, l_結果);
+            Assert.Equal(p_Is通す ? 2 : 0, l_所.Count);
+        }
+
+        /// <summary>
+        /// 同じ配列が反復の出口にも入口にもなるときは、全部が 1 本に続く
+        /// </summary>
+        [Fact]
+        public void 反復に挟まれた配列は両側とも通す()
+        {
+            var l_反復 = Get_乱数配列(80, 3);
+            var l_ゲノム = Get_乱数配列(400, 1) + l_反復 + Get_乱数配列(400, 2) + l_反復 + Get_乱数配列(400, 4);
+            string[] l_unitig群 = [l_ゲノム[..420], Util.V_逆相補(l_ゲノム[460..900]), l_ゲノム[940..], l_反復,];
+            Assert.Equal(UnitigBuilder.Get_正規向き(l_ゲノム), Assert.Single(Get_繋いだ結果(l_unitig群, Get_対(l_ゲノム), null, out _)));
+        }
+
+        /// <summary>
+        /// 対が割れるか、片方の組しか決まらない反復には触らない
+        /// </summary>
+        /// <param name="p_Is割れる">真なら入口と出口の組み合わせが 4 通りともある。偽なら片方の組の対がない</param>
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void 長い反復の組がそろって決まらなければ通さない(bool p_Is割れる)
+        {
+            var l_反復 = Get_乱数配列(80, 3);
+            var (l_甲, l_乙, l_丙, l_丁) = (Get_乱数配列(400, 1), Get_乱数配列(400, 2), Get_乱数配列(400, 4), Get_乱数配列(400, 5));
+            string[] l_ゲノム群 = [l_甲 + l_反復 + l_乙, l_丙 + l_反復 + l_丁,];
+            string[] l_unitig群 = [.. Get_両側(l_ゲノム群[0], 400, 480), .. Get_両側(l_ゲノム群[1], 400, 480), l_反復,];
+            var l_対群 = p_Is割れる ? Get_対([.. l_ゲノム群, l_甲 + l_反復 + l_丁, l_丙 + l_反復 + l_乙,]) : Get_対(l_ゲノム群[0], l_丙 + l_反復, l_反復 + l_丁);
+            Assert.Equal(l_unitig群, Get_繋いだ結果(l_unitig群, l_対群, null, out var l_所));
+            Assert.Empty(l_所);
+        }
+
+        /// <summary>
+        /// 片方の組だけが深さの決まりで外れるなら、もう片方も繋がない
+        /// </summary>
+        [Fact]
+        public void 片方の組の深さが合わない長い反復は通さない()
+        {
+            var l_反復 = Get_乱数配列(80, 3);
+            string[] l_ゲノム群 = [Get_乱数配列(400, 1) + l_反復 + Get_乱数配列(400, 2), Get_乱数配列(400, 4) + l_反復 + Get_乱数配列(400, 5),];
+            string[] l_unitig群 = [.. Get_両側(l_ゲノム群[0], 400, 480), .. Get_両側(l_ゲノム群[1], 400, 480), l_反復,];
+            Assert.Equal(l_unitig群, Get_繋いだ結果(l_unitig群, Get_対(l_ゲノム群), x => l_unitig群[3].Contains(x, StringComparison.Ordinal) ? 10D : 100D, out var l_所));
+            Assert.Empty(l_所);
+        }
+
         #endregion
 
         #region 内部メソッド
