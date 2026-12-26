@@ -44,6 +44,11 @@ namespace Tsugiki.Cores.UnitigBuilding
         public const double C_相手の割合 = 0.9D;
 
         /// <summary>
+        /// 同じ配列の反対の端へ渡る組を相手に数えないのに要る、相手へ渡る組の数の、それに対する倍率の下限
+        /// </summary>
+        public const int C_自分の両端に対する倍率 = 2;
+
+        /// <summary>
         /// 挿入長を見積もるのに要る組の数の下限
         /// </summary>
         public const int C_挿入長を見る組の下限 = 100;
@@ -758,11 +763,13 @@ namespace Tsugiki.Cores.UnitigBuilding
                 .ToList();
             return (l_候補群, l_下, l_上);
 
-            // 端から渡る組の数。相手の配列が断片より短く、その反対の端とも結ばれている先へ渡る組は、相手を飛び越しただけなので数えない
+            // 端から渡る組の数。相手の配列が断片より短く、その反対の端とも結ばれている先へ渡る組は、相手を飛び越しただけなので数えない。
+            // 同じ配列の反対の端へ渡る組は、その配列が縦に並ぶ写しもあることを示すだけなので、相手への組よりずっと少なければ数えない
             int Get_渡る数(int p_端, int p_相手)
             {
                 var l_反対 = p_長い群[p_相手 >> 1].Length <= l_上 ? l_端ごとの数.GetValueOrDefault(p_相手 ^ 1) : null;
-                return l_端ごとの数[p_端].Where(x => x.Key == p_相手 || l_反対 is null || l_反対.GetValueOrDefault(x.Key) < C_組の下限).Sum(static x => x.Value);
+                var l_相手の数 = l_端ごとの数[p_端][p_相手];
+                return l_端ごとの数[p_端].Where(x => x.Key == p_相手 || (x.Key == (p_端 ^ 1) ? l_相手の数 < C_自分の両端に対する倍率 * x.Value : l_反対 is null || l_反対.GetValueOrDefault(x.Key) < C_組の下限)).Sum(static x => x.Value);
             }
 
             int Get_分位(double p_割合)

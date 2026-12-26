@@ -205,6 +205,28 @@ namespace Tsugiki.Tests.Core.UnitigBuilding
         }
 
         /// <summary>
+        /// 同じ反復に挟まれた配列は、両端どうしを結ぶ対が相手への対より十分少なければ、外の相手と繋ぐ。別の配列へ渡る対は、同じ少なさでも相手が割れるとみる
+        /// </summary>
+        /// <param name="p_縦の写し">真ん中の配列が縦に 2 つ並ぶ写しの、対の重ね数 (本道は 3)</param>
+        /// <param name="p_別の相手">真ん中の配列から別の配列へ続く写しの、対の重ね数</param>
+        /// <param name="p_Is繋ぐ">繋ぐか</param>
+        [Theory]
+        [InlineData(1, 0, true)]
+        [InlineData(3, 0, false)]
+        [InlineData(0, 1, false)]
+        public void 両端どうしを結ぶ対は少なければ別の相手に数えない(int p_縦の写し, int p_別の相手, bool p_Is繋ぐ)
+        {
+            var (l_反復, l_中) = (Get_乱数配列(30, 3), Get_乱数配列(400, 2));
+            var l_ゲノム = Get_乱数配列(400, 1) + l_反復 + l_中 + l_反復 + Get_乱数配列(400, 4);
+            var l_別 = Get_乱数配列(400, 5);
+            string[] l_unitig群 = [l_ゲノム[..420], l_ゲノム[410..850], l_ゲノム[840..], l_反復[10..] + l_別, l_反復,];
+            var l_対群 = Get_対([.. Enumerable.Repeat(l_ゲノム, 3), .. Enumerable.Repeat(l_中[200..] + l_反復 + l_中[..200], p_縦の写し), .. Enumerable.Repeat(l_中[200..] + l_反復 + l_別, p_別の相手),]);
+            var l_結果 = Get_繋いだ結果(l_unitig群, l_対群, null, out var l_所);
+            Assert.Equal(p_Is繋ぐ, l_結果.Contains(UnitigBuilder.Get_正規向き(l_ゲノム)));
+            Assert.Equal(p_Is繋ぐ ? 2 : p_別の相手 > 0 ? 1 : 0, l_所.Count);
+        }
+
+        /// <summary>
         /// 対が割れるか、片方の組しか決まらない反復には触らない
         /// </summary>
         /// <param name="p_Is割れる">真なら入口と出口の組み合わせが 4 通りともある。偽なら片方の組の対がない</param>
