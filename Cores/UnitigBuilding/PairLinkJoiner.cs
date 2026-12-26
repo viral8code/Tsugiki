@@ -143,7 +143,7 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <param name="A_端2">番号の大きい端</param>
         /// <param name="A_組数">渡る組の数</param>
         /// <param name="A_長さの和">端までの長さの和の中央値</param>
-        private sealed record 候補(int A_端1, int A_端2, int A_組数, int A_長さの和)
+        internal sealed record 候補(int A_端1, int A_端2, int A_組数, int A_長さの和)
         {
             /// <summary>
             /// 端 1 の外側へ、端 2 の配列の内側まで続く塩基 (端 2 の配列と重なる k-1 塩基は含まない)
@@ -197,11 +197,7 @@ namespace Tsugiki.Cores.UnitigBuilding
             }
 
             // 間に使った短い配列は、次の周の道にも要るので、最後にまとめて除く
-            var l_元 = p_unitig群.ToHashSet(StringComparer.Ordinal);
-            var l_繋いだ配列 = l_今.Where(x => !l_元.Contains(x)).SelectMany(static x => new[] { x, Util.V_逆相補(x), }).ToList();
-            l_今 = [.. l_今.Where(x => x.Length >= SpanningReadJoiner.C_長さの倍数 * p_k長 || !l_繋いだ配列.Any(y => y.Contains(x, StringComparison.Ordinal)))];
-            l_今.Sort(StringComparer.Ordinal);
-            return l_今;
+            return Get_含まれる小片を除いたunitig群(p_unitig群, l_今, p_k長);
         }
 
         /// <summary>
@@ -350,15 +346,39 @@ namespace Tsugiki.Cores.UnitigBuilding
                 return null;
             }
 
-            var l_番号群 = l_決まった群.SelectMany(static x => new[] { x.A_端1 >> 1, x.A_端2 >> 1, }).Distinct().Order().ToList();
-            var l_測る群 = l_番号群.Select(x => l_長い群[x]).Where(x => !p_控え.A_深さ.ContainsKey(x)).ToList();
+            return Get_端を繋いだunitig群(p_unitig群, l_長い群, l_端群, l_決まった群, p_k長, p_控え.A_深さ, p_深さを測る, p_繋いだ所, static x => $"リード対 {x.A_組数} 組が結ぶ", static x => x.A_Isグラフの道 ? "k-mer の繋がりの" : "近くのリードの k-mer の");
+
+            bool Hasほかの続き(string p_配列)
+            {
+                return new[] { p_配列, Util.V_逆相補(p_配列), }.Any(x => l_始まり.TryGetValue(x[^(p_k長 - 1)..], out var l_一覧) && l_一覧.Any(y => !string.Equals(UnitigBuilder.Get_正規向き(x), UnitigBuilder.Get_正規向き(y), StringComparison.Ordinal)));
+            }
+        }
+
+        /// <summary>
+        /// 決まった端の組のうち、深さの合うものを繋ぐ (リード対の段と、k を下げて繋ぐ段が使う)
+        /// </summary>
+        /// <param name="p_unitig群">unitig 群</param>
+        /// <param name="p_長い群">長い unitig</param>
+        /// <param name="p_端群">端が末尾になる向きの配列</param>
+        /// <param name="p_決まった群">間の配列の決まった端の組</param>
+        /// <param name="p_k長">k 長</param>
+        /// <param name="p_深さの控え">配列 → 深さ (測ったものをここに足す)</param>
+        /// <param name="p_深さを測る">深さを測る手段</param>
+        /// <param name="p_繋いだ所">繋いだ所の配列 (ここに足す)</param>
+        /// <param name="p_根拠">ログに書く、相手を決めた根拠</param>
+        /// <param name="p_道の種類">ログに書く、道の種類</param>
+        /// <returns>繋いだ後の unitig 群。繋ぐ所がなければ null</returns>
+        internal static List<string>? Get_端を繋いだunitig群(List<string> p_unitig群, List<string> p_長い群, List<string> p_端群, List<候補> p_決まった群, int p_k長, Dictionary<string, double> p_深さの控え, Func<IReadOnlyList<string>, IReadOnlyList<double>> p_深さを測る, List<string> p_繋いだ所, Func<候補, string> p_根拠, Func<候補, string> p_道の種類)
+        {
+            var l_番号群 = p_決まった群.SelectMany(static x => new[] { x.A_端1 >> 1, x.A_端2 >> 1, }).Distinct().Order().ToList();
+            var l_測る群 = l_番号群.Select(x => p_長い群[x]).Where(x => !p_深さの控え.ContainsKey(x)).ToList();
             foreach (var (l_配列, l_値) in l_測る群.Count == 0 ? [] : l_測る群.Zip(p_深さを測る([.. l_測る群.Select(static x => Get_真ん中(x, C_深さの窓の長さ))])))
             {
-                p_控え.A_深さ[l_配列] = l_値;
+                p_深さの控え[l_配列] = l_値;
             }
 
-            var l_深さ = l_番号群.ToDictionary(static x => x, x => p_控え.A_深さ[l_長い群[x]]);
-            var l_相手 = Get_繋ぎ(l_決まった群, l_深さ);
+            var l_深さ = l_番号群.ToDictionary(static x => x, x => p_深さの控え[p_長い群[x]]);
+            var l_相手 = Get_繋ぎ(p_決まった群, l_深さ);
             if (l_相手.Count == 0)
             {
                 return null;
@@ -366,14 +386,14 @@ namespace Tsugiki.Cores.UnitigBuilding
 
             foreach (var l_繋ぎ in l_相手.Values.Distinct().OrderBy(static x => x.A_端1))
             {
-                var (l_前, l_後) = (l_端群[l_繋ぎ.A_端1], l_端群[l_繋ぎ.A_端2 ^ 1]);
+                var (l_前, l_後) = (p_端群[l_繋ぎ.A_端1], p_端群[l_繋ぎ.A_端2 ^ 1]);
                 p_繋いだ所.Add(l_前[^p_k長..] + l_繋ぎ.A_間 + l_後[l_繋ぎ.A_重なり..Math.Min(l_後.Length, l_繋ぎ.A_重なり + p_k長)]);
-                Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] リード対 {l_繋ぎ.A_組数} 組が結ぶ {l_前.Length} bp と {l_後.Length} bp の配列を、{(l_繋ぎ.A_Isグラフの道 ? "k-mer の繋がりの" : "近くのリードの k-mer の")}ただ 1 つの道で繋いだ (間 {l_繋ぎ.A_間!.Length - l_繋ぎ.A_重なり} bp、深さ {l_深さ[l_繋ぎ.A_端1 >> 1]:F0} と {l_深さ[l_繋ぎ.A_端2 >> 1]:F0})"));
+                Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] {p_根拠(l_繋ぎ)} {l_前.Length} bp と {l_後.Length} bp の配列を、{p_道の種類(l_繋ぎ)}ただ 1 つの道で繋いだ (間 {l_繋ぎ.A_間!.Length - l_繋ぎ.A_重なり} bp、深さ {l_深さ[l_繋ぎ.A_端1 >> 1]:F0} と {l_深さ[l_繋ぎ.A_端2 >> 1]:F0})"));
             }
 
             List<string> l_結果 = [];
             HashSet<int> l_使った = [];
-            for (var l_始め = 0; l_始め < l_端群.Count; l_始め++)
+            for (var l_始め = 0; l_始め < p_端群.Count; l_始め++)
             {
                 if (!l_相手.ContainsKey(l_始め) || l_相手.ContainsKey(l_始め ^ 1) || l_使った.Contains(l_始め >> 1))
                 {
@@ -381,7 +401,7 @@ namespace Tsugiki.Cores.UnitigBuilding
                 }
 
                 var l_端 = l_始め;
-                var l_配列 = l_端群[l_端];
+                var l_配列 = p_端群[l_端];
                 var (l_長さの和, l_深さの和) = ((double)l_配列.Length, l_配列.Length * l_深さ[l_端 >> 1]);
                 _ = l_使った.Add(l_端 >> 1);
                 while (l_相手.TryGetValue(l_端, out var l_繋ぎ))
@@ -389,26 +409,37 @@ namespace Tsugiki.Cores.UnitigBuilding
                     var l_Is順 = l_繋ぎ.A_端1 == l_端;
                     var l_次の端 = (l_Is順 ? l_繋ぎ.A_端2 : l_繋ぎ.A_端1) ^ 1;
                     // 逆から辿るときは、間の配列に含まれる重なりを付け替える
-                    l_配列 += l_Is順 ? l_繋ぎ.A_間 + l_端群[l_次の端][l_繋ぎ.A_重なり..] : Get_逆の続き(l_繋ぎ, l_端群);
+                    l_配列 += l_Is順 ? l_繋ぎ.A_間 + p_端群[l_次の端][l_繋ぎ.A_重なり..] : Get_逆の続き(l_繋ぎ, p_端群);
                     l_端 = l_次の端;
-                    l_長さの和 += l_端群[l_端].Length;
-                    l_深さの和 += l_端群[l_端].Length * l_深さ[l_端 >> 1];
+                    l_長さの和 += p_端群[l_端].Length;
+                    l_深さの和 += p_端群[l_端].Length * l_深さ[l_端 >> 1];
                     _ = l_使った.Add(l_端 >> 1);
                 }
 
                 l_結果.Add(UnitigBuilder.Get_正規向き(l_配列));
-                p_控え.A_深さ[l_結果[^1]] = l_深さの和 / l_長さの和;
+                p_深さの控え[l_結果[^1]] = l_深さの和 / l_長さの和;
             }
 
-            var l_除く = l_使った.Select(x => l_長い群[x]).ToHashSet(StringComparer.Ordinal);
+            var l_除く = l_使った.Select(x => p_長い群[x]).ToHashSet(StringComparer.Ordinal);
             l_結果.AddRange(p_unitig群.Where(x => !l_除く.Contains(x)));
             l_結果.Sort(StringComparer.Ordinal);
             return l_結果;
+        }
 
-            bool Hasほかの続き(string p_配列)
-            {
-                return new[] { p_配列, Util.V_逆相補(p_配列), }.Any(x => l_始まり.TryGetValue(x[^(p_k長 - 1)..], out var l_一覧) && l_一覧.Any(y => !string.Equals(UnitigBuilder.Get_正規向き(x), UnitigBuilder.Get_正規向き(y), StringComparison.Ordinal)));
-            }
+        /// <summary>
+        /// 繋いだ配列に丸ごと含まれる短い unitig を除く
+        /// </summary>
+        /// <param name="p_前">繋ぐ前の unitig 群</param>
+        /// <param name="p_後">繋いだ後の unitig 群</param>
+        /// <param name="p_k長">k 長</param>
+        /// <returns>除いた後の unitig 群 (序数順)</returns>
+        internal static List<string> Get_含まれる小片を除いたunitig群(IReadOnlyList<string> p_前, List<string> p_後, int p_k長)
+        {
+            var l_元 = p_前.ToHashSet(StringComparer.Ordinal);
+            var l_繋いだ配列 = p_後.Where(x => !l_元.Contains(x)).SelectMany(static x => new[] { x, Util.V_逆相補(x), }).ToList();
+            List<string> l_結果 = [.. p_後.Where(x => x.Length >= SpanningReadJoiner.C_長さの倍数 * p_k長 || !l_繋いだ配列.Any(y => y.Contains(x, StringComparison.Ordinal)))];
+            l_結果.Sort(StringComparer.Ordinal);
+            return l_結果;
         }
 
         /// <summary>

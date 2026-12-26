@@ -362,6 +362,13 @@ namespace Tsugiki.Cores.Pipeline
                     using var l_対の計測 = new StageTimer("pair links");
                     l_unitig群 = PairLinkJoiner.Get_繋いだunitig群(l_unitig群, p_引数.A_k長, () => FastqReader.Get_全ペア塩基列(l_対のライブラリ群), x => [.. l_深さ計.Get_深さ群(x).Select(static y => y.A_合計)], out l_対で繋いだ所, l_頭の対群);
                 }
+
+                // リードが数本しかない浅い所は、行き止まりの近くのリードだけで、k を下げて辿って繋ぐ
+                using (new StageTimer("small k gaps"))
+                {
+                    l_unitig群 = SmallKGapJoiner.Get_繋いだunitig群(l_unitig群, p_引数.A_k長, SmallKGapJoiner.Get_対群(p_引数), x => [.. l_深さ計.Get_深さ群(x).Select(static y => y.A_合計)], Math.Max(1, p_引数.A_スレッド数), out var l_kを下げて繋いだ所);
+                    l_埋めた道.AddRange(l_kを下げて繋いだ所);
+                }
             }
 
             List<形を決めた配列> l_配列群;
