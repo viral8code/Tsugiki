@@ -115,7 +115,7 @@ namespace Tsugiki.Cores.UnitigBuilding
             /// <summary>
             /// リード対の、それぞれの頭の目印を詰めた値
             /// </summary>
-            public List<(ulong A_順, ulong A_逆)> A_頭の対群 { get; } = [];
+            public required List<(ulong A_順, ulong A_逆)> A_頭の対群 { get; init; }
 
             /// <summary>
             /// 配列 → 深さ
@@ -173,12 +173,13 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <param name="p_組の列">間引く前のリード対を、頭から読み直す手段</param>
         /// <param name="p_深さを測る">配列ごとの、k-mer の深さの中央値を測る手段</param>
         /// <param name="p_繋いだ所">繋いだ所の配列 (両側の k 塩基ずつを含む)</param>
+        /// <param name="p_頭の対群">読んだリード対の頭を残す先 (後の段が使い回す。要らなければ null)</param>
         /// <returns>繋いだ後の unitig 群 (序数順)。繋いだ配列に丸ごと含まれる短い unitig は除く。繋ぐ所がなければ元のまま</returns>
-        public static List<string> Get_繋いだunitig群(IReadOnlyList<string> p_unitig群, int p_k長, Func<IEnumerable<(string A_順リード, string A_逆リード)>> p_組の列, Func<IReadOnlyList<string>, IReadOnlyList<double>> p_深さを測る, out List<string> p_繋いだ所)
+        public static List<string> Get_繋いだunitig群(IReadOnlyList<string> p_unitig群, int p_k長, Func<IEnumerable<(string A_順リード, string A_逆リード)>> p_組の列, Func<IReadOnlyList<string>, IReadOnlyList<double>> p_深さを測る, out List<string> p_繋いだ所, List<(ulong A_順, ulong A_逆)>? p_頭の対群 = null)
         {
             p_繋いだ所 = [];
             List<string> l_今 = [.. p_unitig群];
-            var l_控え = new 控え();
+            var l_控え = new 控え { A_頭の対群 = p_頭の対群 ?? [], };
             for (var l_周 = 0; l_周 < C_周の上限; l_周++)
             {
                 var l_次 = Get_1周繋いだunitig群(l_今, p_k長, p_組の列, p_深さを測る, l_控え, p_繋いだ所);
@@ -201,6 +202,22 @@ namespace Tsugiki.Cores.UnitigBuilding
             l_今 = [.. l_今.Where(x => x.Length >= SpanningReadJoiner.C_長さの倍数 * p_k長 || !l_繋いだ配列.Any(y => y.Contains(x, StringComparison.Ordinal)))];
             l_今.Sort(StringComparer.Ordinal);
             return l_今;
+        }
+
+        /// <summary>
+        /// リード対の、それぞれの頭の目印を詰めた値を集める (どちらかの目印が取れない組は除く)
+        /// </summary>
+        /// <param name="p_組の列">リード対</param>
+        /// <returns>詰めた値の組 (読む組の上限まで)</returns>
+        public static IEnumerable<(ulong A_順, ulong A_逆)> Get_頭の対群(IEnumerable<(string A_順リード, string A_逆リード)> p_組の列)
+        {
+            foreach (var (l_順リード, l_逆リード) in p_組の列.Take(C_読む組の上限))
+            {
+                if (Get_頭の値(l_順リード) is { } l_順の値 && Get_頭の値(l_逆リード) is { } l_逆の値)
+                {
+                    yield return (l_順の値, l_逆の値);
+                }
+            }
         }
 
         /// <summary>
@@ -313,13 +330,7 @@ namespace Tsugiki.Cores.UnitigBuilding
 
             if (p_控え.A_頭の対群.Count == 0)
             {
-                foreach (var (l_順リード, l_逆リード) in p_組の列().Take(C_読む組の上限))
-                {
-                    if (Get_頭の値(l_順リード) is { } l_順の値 && Get_頭の値(l_逆リード) is { } l_逆の値)
-                    {
-                        p_控え.A_頭の対群.Add((l_順の値, l_逆の値));
-                    }
-                }
+                p_控え.A_頭の対群.AddRange(Get_頭の対群(p_組の列()));
             }
 
             var l_端群 = l_長い群.SelectMany(static x => new[] { x, Util.V_逆相補(x), }).ToList();

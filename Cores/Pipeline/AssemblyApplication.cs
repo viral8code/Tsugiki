@@ -310,6 +310,8 @@ namespace Tsugiki.Cores.Pipeline
             var l_unitig群 = FigureEightSplitter.Get_8の字を分けたunitig群(l_刈ったunitig群, p_引数.A_k長);
             List<string> l_リードで繋いだ所 = [];
             List<string> l_対で繋いだ所 = [];
+            List<(ulong A_順, ulong A_逆)> l_頭の対群 = [];
+            var l_対のライブラリ群 = p_引数.A_ライブラリ群.Where(static x => !string.IsNullOrWhiteSpace(x.A_逆リード)).ToList();
             if (p_引数.A_変異の書き方 == 変異の書き方.通す)
             {
                 // k-1 塩基より長くリードより短い反復で切れた所は、両側の固有の配列を 1 本で含むリードで繋ぐ
@@ -329,8 +331,7 @@ namespace Tsugiki.Cores.Pipeline
                 if (p_引数.A_Hasペア)
                 {
                     using var l_対の計測 = new StageTimer("pair links");
-                    var l_対のライブラリ群 = p_引数.A_ライブラリ群.Where(static x => !string.IsNullOrWhiteSpace(x.A_逆リード)).ToList();
-                    l_unitig群 = PairLinkJoiner.Get_繋いだunitig群(l_unitig群, p_引数.A_k長, () => FastqReader.Get_全ペア塩基列(l_対のライブラリ群), x => [.. l_深さ計.Get_深さ群(x).Select(static y => y.A_合計)], out l_対で繋いだ所);
+                    l_unitig群 = PairLinkJoiner.Get_繋いだunitig群(l_unitig群, p_引数.A_k長, () => FastqReader.Get_全ペア塩基列(l_対のライブラリ群), x => [.. l_深さ計.Get_深さ群(x).Select(static y => y.A_合計)], out l_対で繋いだ所, l_頭の対群);
                 }
             }
 
@@ -343,7 +344,43 @@ namespace Tsugiki.Cores.Pipeline
             }
 
             l_配列群 = [.. l_配列群.Select(x => x with { A_潰した泡数 = Get_潰した泡の数(x, l_潰した泡, p_引数.A_k長), A_折り返し数 = Get_含む数(x, l_折り返し, p_引数.A_k長), A_埋めた数 = Get_含む数(x, l_埋めた道, p_引数.A_k長), A_浅い配列の数 = Get_含む数(x, l_浅い配列, p_引数.A_k長), A_渡りの枝の数 = Get_含む数(x, l_渡りの枝, p_引数.A_k長), A_リードで繋いだ数 = x.A_配列.Length >= SpanningReadJoiner.C_長さの倍数 * p_引数.A_k長 ? Get_含む数(x, l_リードで繋いだ所, p_引数.A_k長) : 0, A_対で繋いだ数 = Get_含む数(x, l_対で繋いだ所, p_引数.A_k長) })];
+
+            // 繋いだ所を、またぐリード対の数と距離で点検する (アンプリコンは断片の端がプライマーに揃い、見込みが立たない)
+            HashSet<string> l_点検する所 = [.. l_埋めた道, .. l_リードで繋いだ所, .. l_対で繋いだ所];
+            if (p_引数.A_変異の書き方 == 変異の書き方.通す && p_引数.A_Hasペア && !p_引数.A_Isアンプリコン && l_点検する所.Count > 0)
+            {
+                using var l_点検の計測 = new StageTimer("pair check");
+                if (l_頭の対群.Count == 0)
+                {
+                    l_頭の対群.AddRange(PairLinkJoiner.Get_頭の対群(FastqReader.Get_全ペア塩基列(l_対のライブラリ群)));
+                }
+
+                l_配列群 = Get_点検した配列群(l_配列群, l_点検する所, p_引数.A_k長, l_頭の対群);
+            }
+
             return (l_配列群, l_変異, l_組み上げのファイル群);
+        }
+
+        /// <summary>
+        /// 繋いだ所をリード対で点検し、疑わしい所の位置を配列に付ける (配列は変えない)
+        /// </summary>
+        /// <param name="p_配列群">形を決めた配列群</param>
+        /// <param name="p_繋いだ所">繋いだ所の配列</param>
+        /// <param name="p_k長">k 長</param>
+        /// <param name="p_頭の対群">リード対の、頭の目印を詰めた値</param>
+        /// <returns>位置を付けた配列群</returns>
+        private static List<形を決めた配列> Get_点検した配列群(List<形を決めた配列> p_配列群, HashSet<string> p_繋いだ所, int p_k長, List<(ulong A_順, ulong A_逆)> p_頭の対群)
+        {
+            var l_結果群 = PairDistanceChecker.Get_点検の結果群([.. p_配列群.Select(static x => x.A_配列)], [.. p_配列群.Select(static x => x.A_形 == 配列の形.環状)], p_繋いだ所, p_k長, p_頭の対群);
+            var l_疑わしい所 = l_結果群.Where(static x => x.A_Is疑わしい).ToLookup(static x => x.A_配列番号);
+            Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] 繋いだ所 {l_結果群.Count} か所をリード対で点検した: 合わない {l_結果群.Count(static x => x.A_Is疑わしい)} か所、またぐ対が足りず見えない {l_結果群.Count(static x => x.A_判定 == 点検の判定.見えない)} か所"));
+            Logger.V_出力_そのまま($"[Debug] 点検した所 (配列:位置:判定): {string.Join(' ', l_結果群.Select(static x => FormattableString.Invariant($"{x.A_配列番号 + 1}:{x.A_位置}:{x.A_判定}")))}");
+            foreach (var l_結果 in l_結果群.Where(static x => x.A_Is疑わしい))
+            {
+                Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] 配列 {l_結果.A_配列番号 + 1} の {l_結果.A_位置} 番の繋ぎは、リード対と合わない ({(l_結果.A_判定 == 点検の判定.対がない ? "またぐ対がない" : "対の数と距離が、長さの違う並びと合う")}。見込み {l_結果.A_見込み:F0} 組、実際 {l_結果.A_実際} 組、長さのずれの見積もり {l_結果.A_ずれ} bp)"));
+            }
+
+            return [.. p_配列群.Select((x, y) => x with { A_疑わしい繋ぎの位置群 = [.. l_疑わしい所[y].Select(static z => z.A_位置).Distinct().Order()] })];
         }
 
         /// <summary>
@@ -503,6 +540,11 @@ namespace Tsugiki.Cores.Pipeline
             if (p_配列.A_対で繋いだ数 > 0)
             {
                 _ = l_見出し.Append(FormattableString.Invariant($" paired={p_配列.A_対で繋いだ数}"));
+            }
+
+            if (p_配列.A_疑わしい繋ぎの位置群.Count > 0)
+            {
+                _ = l_見出し.Append(" suspect_joins=").AppendJoin(',', p_配列.A_疑わしい繋ぎの位置群);
             }
 
             if (p_配列.A_少数側の数 > 0)

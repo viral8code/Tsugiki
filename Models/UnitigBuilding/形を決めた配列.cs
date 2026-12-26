@@ -54,6 +54,11 @@
         public int A_対で繋いだ数 { get; init; }
 
         /// <summary>
+        /// 繋いだ所のうち、またぐリード対の数か距離が見込みと合わない所の位置 (配列の頭を 1 とする)
+        /// </summary>
+        public IReadOnlyList<int> A_疑わしい繋ぎの位置群 { get; init; } = [];
+
+        /// <summary>
         /// 配列を通る多数側の道から、別の配列に書き出した少数側の数
         /// </summary>
         public int A_少数側の数 { get; init; }
