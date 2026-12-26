@@ -265,8 +265,9 @@ namespace Tsugiki.Cores.Pipeline
             // 組み上げの索引は形を決めたら手放してから、短いリードの拾い直しの索引を作る (2 つを同時に持たない)
             var (l_配列群, l_変異, l_組み上げのファイル群) = Get_形を決めた配列群と変異(p_引数, p_一時ディレクトリ, p_リード長);
             l_変異 = [.. l_変異, .. Get_短いリードで拾い直した変異(p_引数, p_一時ディレクトリ, l_配列群, l_変異, l_組み上げのファイル群)];
+            List<string> l_本体群 = [.. l_配列群.Select(static x => x.A_配列)];
             l_配列群 = Get_少数側を足した配列群(l_配列群, l_変異, p_引数.A_k長);
-            l_配列群 = [.. l_配列群, .. Get_残りから組んだ配列群(p_引数, p_一時ディレクトリ, l_配列群)];
+            l_配列群 = [.. l_配列群, .. Get_残りから組んだ配列群(p_引数, p_一時ディレクトリ, l_配列群, l_本体群)];
 
             var l_出力パス = Path.Combine(p_一時ディレクトリ, Consts.Unitigファイル名);
             using (var l_書き込み = new FastaWriter(l_出力パス))
@@ -286,8 +287,9 @@ namespace Tsugiki.Cores.Pipeline
         /// <param name="p_引数">実行時引数</param>
         /// <param name="p_一時ディレクトリ">一時ディレクトリ</param>
         /// <param name="p_配列群">少数側まで足した配列群</param>
+        /// <param name="p_本体群">少数側を足す前の配列群</param>
         /// <returns>足す配列群</returns>
-        private static List<形を決めた配列> Get_残りから組んだ配列群(Parameters p_引数, string p_一時ディレクトリ, List<形を決めた配列> p_配列群)
+        private static List<形を決めた配列> Get_残りから組んだ配列群(Parameters p_引数, string p_一時ディレクトリ, List<形を決めた配列> p_配列群, List<string> p_本体群)
         {
             if (p_引数.A_変異の書き方 != 変異の書き方.通す || p_引数.A_Isアンプリコン)
             {
@@ -300,7 +302,29 @@ namespace Tsugiki.Cores.Pipeline
             Logger.V_出力_そのまま(l_始め + (l_結果.A_見送った長さ > 0L
                 ? FormattableString.Invariant($"{LeftoverAssembler.C_足す最短} bp 以上の配列が合わせて {l_結果.A_見送った長さ:N0} bp になり、出力の合計より長いので、宿主のゲノムなどが薄く混ざっているとみて足さない")
                 : FormattableString.Invariant($"{LeftoverAssembler.C_足す最短} bp 以上の配列 {l_結果.A_足す配列群.Count} 本 (合わせて {l_結果.A_足す配列群.Sum(static x => (long)x.Length):N0} bp) を leftover=true の印で足した (浅い分節のほか、宿主や混入のこともある)")));
-            return [.. l_結果.A_足す配列群.Select(static x => new 形を決めた配列(x, 配列の形.断片) { A_Is残りから組んだ = true })];
+            return [.. Get_重なりで繋いだ残り(p_引数, l_結果.A_足す配列群, p_本体群).Select(static x => new 形を決めた配列(x, 配列の形.断片) { A_Is残りから組んだ = true })];
+        }
+
+        /// <summary>
+        /// 残りのリードから組んだ配列どうしを、リード対と端の重なりで繋ぐ (本体とは繋がない)
+        /// </summary>
+        /// <param name="p_引数">実行時引数</param>
+        /// <param name="p_残り群">残りのリードから組んだ配列群 (長い順)</param>
+        /// <param name="p_本体群">少数側を足す前の配列群 (対の相手を数えるためだけに使う)</param>
+        /// <returns>繋いだ後の配列群 (長い順)</returns>
+        private static List<string> Get_重なりで繋いだ残り(Parameters p_引数, List<string> p_残り群, List<string> p_本体群)
+        {
+            if (p_残り群.Count < 2 || !p_引数.A_Hasペア)
+            {
+                return p_残り群;
+            }
+
+            using var l_計測 = new StageTimer("leftover overlaps");
+            var l_対のライブラリ群 = p_引数.A_ライブラリ群.Where(static x => !string.IsNullOrWhiteSpace(x.A_逆リード)).ToList();
+            // 残りの配列はどれも数回の深さしかないので、深さは揃っているとみる。本体の短い断片は、残りの配列と同じ所の切れ端のことがあるので、残りを組む段と同じく無いものとする
+            var l_本体 = p_本体群.ToHashSet(StringComparer.Ordinal);
+            var l_結果 = PairOverlapJoiner.Get_繋いだ配列群([.. p_本体群.Where(static x => x.Length >= LeftoverAssembler.C_出力の最短), .. p_残り群], LeftoverAssembler.C_k長, () => [.. PairLinkJoiner.Get_頭の対群(FastqReader.Get_全ペア塩基列(l_対のライブラリ群))], () => FastqReader.Get_生リード列([.. KmerCounting.Get_ファイル群(p_引数).Select(static x => x.A_パス)]), static x => [.. x.Select(static _ => 1D)], Math.Max(1, p_引数.A_スレッド数), out var l_所, p_残り群.ToHashSet(StringComparer.Ordinal));
+            return l_所.Count == 0 ? p_残り群 : [.. l_結果.Where(x => !l_本体.Contains(x)).OrderByDescending(static x => x.Length).ThenBy(static x => x, StringComparer.Ordinal)];
         }
 
         /// <summary>
@@ -369,6 +393,14 @@ namespace Tsugiki.Cores.Pipeline
                     l_unitig群 = SmallKGapJoiner.Get_繋いだunitig群(l_unitig群, p_引数.A_k長, SmallKGapJoiner.Get_対群(p_引数), x => [.. l_深さ計.Get_深さ群(x).Select(static y => y.A_合計)], Math.Max(1, p_引数.A_スレッド数), out var l_kを下げて繋いだ所);
                     l_埋めた道.AddRange(l_kを下げて繋いだ所);
                 }
+
+                // 道のない端どうしでも、リード対で相手が決まり、配列が 1 通りに重なるなら、重なりで繋ぐ
+                if (p_引数.A_Hasペア)
+                {
+                    using var l_重なりの計測 = new StageTimer("pair overlaps");
+                    l_unitig群 = PairOverlapJoiner.Get_繋いだ配列群(l_unitig群, p_引数.A_k長, Get_控えた頭の対群, () => FastqReader.Get_生リード列([.. KmerCounting.Get_ファイル群(p_引数).Select(static x => x.A_パス)]), x => [.. l_深さ計.Get_深さ群(x).Select(static y => y.A_合計)], Math.Max(1, p_引数.A_スレッド数), out var l_重なりで繋いだ所);
+                    l_対で繋いだ所.AddRange(l_重なりで繋いだ所);
+                }
             }
 
             List<形を決めた配列> l_配列群;
@@ -386,15 +418,21 @@ namespace Tsugiki.Cores.Pipeline
             if (p_引数.A_変異の書き方 == 変異の書き方.通す && p_引数.A_Hasペア && !p_引数.A_Isアンプリコン && l_点検する所.Count > 0)
             {
                 using var l_点検の計測 = new StageTimer("pair check");
+                l_配列群 = Get_点検した配列群(l_配列群, l_点検する所, p_引数.A_k長, Get_控えた頭の対群());
+            }
+
+            return (l_配列群, l_変異, l_組み上げのファイル群);
+
+            // 前の段で読んでいれば、読み直さない
+            List<(ulong A_順, ulong A_逆)> Get_控えた頭の対群()
+            {
                 if (l_頭の対群.Count == 0)
                 {
                     l_頭の対群.AddRange(PairLinkJoiner.Get_頭の対群(FastqReader.Get_全ペア塩基列(l_対のライブラリ群)));
                 }
 
-                l_配列群 = Get_点検した配列群(l_配列群, l_点検する所, p_引数.A_k長, l_頭の対群);
+                return l_頭の対群;
             }
-
-            return (l_配列群, l_変異, l_組み上げのファイル群);
         }
 
         /// <summary>

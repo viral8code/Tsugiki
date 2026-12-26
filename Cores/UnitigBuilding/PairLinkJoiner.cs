@@ -134,7 +134,7 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <param name="A_番号">長い unitig の番号</param>
         /// <param name="A_位置">順向きの配列での始まり</param>
         /// <param name="A_Is逆">逆相補の向きか</param>
-        private readonly record struct 置き場所(int A_番号, int A_位置, bool A_Is逆);
+        internal readonly record struct 置き場所(int A_番号, int A_位置, bool A_Is逆);
 
         /// <summary>
         /// 繋ぐ端の組。端の番号は、unitig の番号 × 2 (末尾) と、× 2 + 1 (頭)
@@ -606,7 +606,7 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <param name="p_長い群">長い unitig</param>
         /// <param name="p_unitig群">すべての unitig</param>
         /// <returns>詰めた値 (両方の向き) → 置き場所</returns>
-        private static Dictionary<ulong, 置き場所> Get_目印(List<string> p_長い群, List<string> p_unitig群)
+        internal static Dictionary<ulong, 置き場所> Get_目印(List<string> p_長い群, List<string> p_unitig群)
         {
             Dictionary<ulong, (置き場所 A_場所, int A_回数)> l_表 = [];
             for (var l_番号 = 0; l_番号 < p_長い群.Count; l_番号++)
@@ -686,7 +686,7 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <param name="p_目印">目印の表</param>
         /// <param name="p_頭の対群">リード対の、頭の目印を詰めた値</param>
         /// <returns>端の組 (端の番号の順) と、挿入長の幅の下と上</returns>
-        private static (List<候補> A_候補群, int A_下, int A_上) Get_候補群(List<string> p_長い群, Dictionary<ulong, 置き場所> p_目印, List<(ulong A_順, ulong A_逆)> p_頭の対群)
+        internal static (List<候補> A_候補群, int A_下, int A_上) Get_候補群(List<string> p_長い群, Dictionary<ulong, 置き場所> p_目印, List<(ulong A_順, ulong A_逆)> p_頭の対群)
         {
             SortedDictionary<int, int> l_挿入長 = [];
             Dictionary<(int A_端1, int A_端2), List<(int A_長さ1, int A_長さ2)>> l_渡り = [];
