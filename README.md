@@ -13,7 +13,7 @@
 ## 動作環境
 
 - Windows (x64)
-- Linux (x64)：Ubuntu 24.04 で動作を確認しています
+- Linux (x64)：Ubuntu 24.04 で動作を確認しています。Releases で配っている実行ファイルは glibc 2.34 以上が必要です (Ubuntu 22.04 以降など)
 - Linux (arm64) / macOS：Releases で実行ファイルを配っていますが、動作は確認していません
 
 試した公開データの多くは、4 スレッドで数分以内、メモリ 4 GB 以下で組めました。宿主のリードが多い試料では、17 分・5.1 GB かかったものもあります。
@@ -132,8 +132,6 @@ Nanopore で読んだアンプリコン:
 - [ベンチマーク](docs/benchmark.md)：公開データでの結果と、時間・メモリ
 - [Nanopore の長いリード](docs/nanopore.md)：組み立て方、Illumina との併用、アンプリコン、いまの限り
 - [短いリードの組み立て](docs/short-reads.md)：処理の中身
-
-細菌の単離株には [Tsumiki](https://github.com/viral8code/Tsumiki)、メタゲノムには [Kibako](https://github.com/viral8code/Kibako) があります。
 
 ## ライセンス
 

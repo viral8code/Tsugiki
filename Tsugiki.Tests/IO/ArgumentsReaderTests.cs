@@ -132,7 +132,7 @@ namespace Tsugiki.Tests.IO
         }
 
         /// <summary>
-        /// Tsumiki・Kibako にあって Tsugiki にはまだ無い指定は、知らない引数として止める
+        /// Tsugiki に無い指定は、知らない引数として止める
         /// </summary>
         /// <param name="p_引数">渡す引数 (空白区切り)</param>
         [Theory]
