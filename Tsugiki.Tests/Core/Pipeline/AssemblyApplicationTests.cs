@@ -223,6 +223,33 @@ namespace Tsugiki.Tests.Core.Pipeline
             Assert.Contains(l_組, x => x.A_見出し.Contains("contamination=suspected", StringComparison.Ordinal) && (l_混入.Contains(x.A_配列, StringComparison.Ordinal) || l_混入.Contains(Util.V_逆相補(x.A_配列), StringComparison.Ordinal)));
         }
 
+        /// <summary>
+        /// k=63 では切れる浅いリードが、小さい k から順に組むと長く繋がり、ゲノムと違う配列を作らない
+        /// </summary>
+        [Fact]
+        public void V_浅いリードは小さいkから組んで繋がる()
+        {
+            const int l_長さ = 20_000;
+            var l_乱数 = new Random(C_乱数の種);
+            var l_ゲノム = new string([.. Enumerable.Range(0, l_長さ).Select(_ => Consts.塩基文字[l_乱数.Next(Consts.塩基文字.Length)])]);
+            var l_リード1 = Path.Combine(this._作業ディレクトリ, "s1.fq");
+            var l_リード2 = Path.Combine(this._作業ディレクトリ, "s2.fq");
+            V_書き出し_ペア(l_ゲノム, l_乱数, l_リード1, l_リード2, 600);
+
+            var l_段なし = Get_配列群("fixed", Consts.引数キー.k長, "63");
+            var l_段あり = Get_配列群("ladder");
+
+            Assert.True(l_段あり.Max(static x => x.Length) > l_段なし.Max(static x => x.Length));
+            Assert.All(l_段あり, x => Assert.True(l_ゲノム.Contains(x, StringComparison.Ordinal) || l_ゲノム.Contains(Util.V_逆相補(x), StringComparison.Ordinal)));
+
+            List<string> Get_配列群(string p_名, params string[] p_足す引数)
+            {
+                var l_出力先 = Path.Combine(this._作業ディレクトリ, p_名);
+                Assert.Equal(0, AssemblyApplication.Get_終了コード([Consts.引数キー.リード1のパス, l_リード1, Consts.引数キー.リード2のパス, l_リード2, Consts.引数キー.一時ディレクトリ, l_出力先, Consts.引数キー.ログ水準, Consts.ログ水準名.最小, .. p_足す引数]));
+                return [.. File.ReadAllLines(Path.Combine(l_出力先, Consts.Unitigファイル名)).Where(static x => x.Length > 0 && x[0] != C_見出しの印)];
+            }
+        }
+
         #endregion
 
         #region 内部メソッド

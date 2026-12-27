@@ -547,6 +547,24 @@ namespace Tsugiki.Models.Foundation
         }
 
         /// <summary>
+        /// k 長とカットオフだけを変えた写しを作る (元の設定は変わらない)
+        /// </summary>
+        /// <param name="p_k長">写しの k 長</param>
+        /// <param name="p_カットオフ">写しの k-mer カットオフ (0 なら自動で決める)</param>
+        /// <returns>写し</returns>
+        public Parameters Get_kを変えた写し(int p_k長, ulong p_カットオフ)
+        {
+            var l_写し = (Parameters)this.MemberwiseClone();
+            l_写し.Set_推定k長(p_k長);
+            if (p_カットオフ > 0UL)
+            {
+                l_写し.A_kmerカットオフ = p_カットオフ;
+            }
+
+            return l_写し;
+        }
+
+        /// <summary>
         /// 推定結果から Phred オフセットを設定する
         /// </summary>
         /// <param name="p_オフセット">推定して得られた Phred オフセット</param>

@@ -72,6 +72,11 @@ namespace Tsugiki.Cores.Pipeline
         /// </summary>
         private const string C_残りのkmer作業ディレクトリ名 = "kmer_leftover";
 
+        /// <summary>
+        /// 小さい k から順に組むときの置き場の名前
+        /// </summary>
+        private const string C_小さいkの作業ディレクトリ名 = "kmer_ladder";
+
         #endregion
 
         #region 公開メソッド
@@ -333,11 +338,12 @@ namespace Tsugiki.Cores.Pipeline
         /// <param name="p_引数">実行時引数</param>
         /// <param name="p_一時ディレクトリ">一時ディレクトリ (出力先)</param>
         /// <param name="p_リード長">観測したリード長、分からなければ null</param>
+        /// <param name="p_前の段の配列群">索引に k-mer を足す、前の段の小さい k で組んだ配列群 (なければ null)</param>
         /// <returns>形を決めた配列群、少数側の違い (泡と拾い直し)、組み上げに使ったリードのファイル (間引いたならそのファイル)</returns>
-        private static (List<形を決めた配列> A_配列群, List<変異の泡> A_変異, List<(string A_パス, int A_Phredオフセット)> A_組み上げのファイル群) Get_形を決めた配列群と変異(Parameters p_引数, string p_一時ディレクトリ, int? p_リード長)
+        private static (List<形を決めた配列> A_配列群, List<変異の泡> A_変異, List<(string A_パス, int A_Phredオフセット)> A_組み上げのファイル群) Get_形を決めた配列群と変異(Parameters p_引数, string p_一時ディレクトリ, int? p_リード長, List<string>? p_前の段の配列群 = null)
         {
             Logger.V_出力(メッセージID.kmerインデックス構築開始);
-            using var l_kmerインデックス = Get_組み上げに使う索引(p_引数, p_一時ディレクトリ, out var l_組み上げのファイル群);
+            using var l_kmerインデックス = Get_組み上げに使う索引(p_引数, p_一時ディレクトリ, p_リード長, p_前の段の配列群, out var l_組み上げのファイル群);
             Logger.V_出力_タイムスタンプ();
             Logger.V_出力(メッセージID.kmerカットオフ適用);
             using (new StageTimer($"cutoff k={p_引数.A_k長}"))
@@ -345,6 +351,18 @@ namespace Tsugiki.Cores.Pipeline
                 // カットオフ未満でも 2 回以上出た k-mer は、少数側の道を拾い直すために泡を片付けるまで控えておく
                 // (切る書き方では拾い直さない。本物の違いの泡はどれも切るので、薄い違いまで拾うと配列が細かく切れる)
                 l_kmerインデックス.V_適用_カットオフ(p_引数.A_kmerカットオフ, p_引数.A_変異の書き方 == 変異の書き方.通す ? MinorPathRescuer.C_控えの下限 : 0UL);
+            }
+
+            // 小さい k の段は、次の k に k-mer を足すためだけに組むので、株の区別と浅い所の拾い上げ、繋ぎ、形の判定は省く
+            var l_Is小さいkの段 = p_前の段の配列群 is not null;
+            if (l_Is小さいkの段)
+            {
+                using var l_小片の計測 = new StageTimer("ladder fragments");
+                Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] どこにも繋がらない {KmerLadder.C_残す最短} bp 未満の小片 {KmerLadder.V_除く_小片(l_kmerインデックス, p_引数.A_k長)} 本を除いた (残る k-mer {l_kmerインデックス.A_信頼kmer数:N0} 個)"));
+                if (KmerLadder.Is多すぎる(l_kmerインデックス.A_信頼kmer数))
+                {
+                    return ([], [], l_組み上げのファイル群);
+                }
             }
 
             KmerHistogram.V_出力_スペクトル(l_kmerインデックス.A_出現回数ヒストグラム, p_引数.A_k長, p_リード長);
@@ -358,9 +376,14 @@ namespace Tsugiki.Cores.Pipeline
             List<string> l_渡りの枝 = [];
             List<string> l_浅い配列 = [];
             HashSet<string> l_数えられない泡 = new(StringComparer.Ordinal);
-            var l_刈ったunitig群 = TipClipper.Get_先端を刈ったunitig群(l_kmerインデックス, l_深さ計, p_引数.A_変異の書き方 == 変異の書き方.通す, out var l_潰した泡, out var l_変異, out var l_折り返し, p_引数.A_ライブラリ群, p_引数.A_Isアンプリコン, l_埋めた道, l_渡りの枝, l_浅い配列, l_数えられない泡);
+            var l_刈ったunitig群 = TipClipper.Get_先端を刈ったunitig群(l_kmerインデックス, l_深さ計, p_引数.A_変異の書き方 == 変異の書き方.通す, out var l_潰した泡, out var l_変異, out var l_折り返し, l_Is小さいkの段 ? null : p_引数.A_ライブラリ群, p_引数.A_Isアンプリコン, l_埋めた道, l_渡りの枝, l_Is小さいkの段 ? null : l_浅い配列, l_数えられない泡);
             l_kmerインデックス.V_解放_控え();
             var l_unitig群 = FigureEightSplitter.Get_8の字を分けたunitig群(l_刈ったunitig群, p_引数.A_k長);
+            if (l_Is小さいkの段)
+            {
+                return ([.. l_unitig群.Select(static x => new 形を決めた配列(x, 配列の形.断片))], [], l_組み上げのファイル群);
+            }
+
             List<string> l_リードで繋いだ所 = [];
             List<string> l_対で繋いだ所 = [];
             List<(ulong A_順, ulong A_逆)> l_頭の対群 = [];
@@ -513,9 +536,11 @@ namespace Tsugiki.Cores.Pipeline
         /// </summary>
         /// <param name="p_引数">実行時引数</param>
         /// <param name="p_一時ディレクトリ">一時ディレクトリ</param>
+        /// <param name="p_リード長">観測したリード長、分からなければ null</param>
+        /// <param name="p_前の段の配列群">索引に k-mer を足す、前の段の小さい k で組んだ配列群 (なければ null)</param>
         /// <param name="p_ファイル群">組み上げに使うリードのファイル (間引いたらそのファイル)</param>
         /// <returns>カットオフを決めた (まだ掛けていない) 索引</returns>
-        private static TrustedKmerIndex Get_組み上げに使う索引(Parameters p_引数, string p_一時ディレクトリ, out List<(string A_パス, int A_Phredオフセット)> p_ファイル群)
+        private static TrustedKmerIndex Get_組み上げに使う索引(Parameters p_引数, string p_一時ディレクトリ, int? p_リード長, IReadOnlyList<string>? p_前の段の配列群, out List<(string A_パス, int A_Phredオフセット)> p_ファイル群)
         {
             // 間引くなら 1 回目の数えからはカットオフを決めない (間引いた後に数え直して決めるため、使わない値を記録しない)
             var l_索引 = KmerCounting.Get_カットオフを決めた索引_リードペア(Path.Combine(p_一時ディレクトリ, C_kmer作業ディレクトリ名), p_引数.A_k長, p_引数, p_Is進行状況出力: true, p_Isカットオフを決めずに返す: x => ReadNormalizer.Is間引く(ReadNormalizer.Get_深さの見積り(x.Get_出現回数ヒストグラム()), p_引数.A_間引き深さ));
@@ -523,7 +548,27 @@ namespace Tsugiki.Cores.Pipeline
             var l_深さ = ReadNormalizer.Get_深さの見積り(l_索引.Get_出現回数ヒストグラム());
             if (!ReadNormalizer.Is間引く(l_深さ, p_引数.A_間引き深さ))
             {
-                return l_索引;
+                var l_Is段を踏む = p_前の段の配列群 is null && KmerLadder.Is働く(p_引数, l_深さ);
+                if (!l_Is段を踏む && p_前の段の配列群 is not { Count: > 0 })
+                {
+                    return l_索引;
+                }
+
+                var l_足す元 = l_Is段を踏む ? Get_小さいkで組んだ配列群(p_引数, p_一時ディレクトリ, p_リード長, l_深さ) : p_前の段の配列群!;
+                if (l_足す元.Count == 0)
+                {
+                    return l_索引;
+                }
+
+                List<string> l_区間群;
+                using (l_索引)
+                {
+                    l_索引.V_適用_カットオフ(p_引数.A_kmerカットオフ);
+                    l_区間群 = KmerLadder.Get_足りない区間群(l_足す元, l_索引, p_引数.A_k長);
+                }
+
+                Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] k={p_引数.A_k長} の k-mer が足りずに途切れる {l_区間群.Count} 区間 (合わせて {l_区間群.Sum(x => (long)(x.Length - p_引数.A_k長 + 1)):N0} 個の k-mer) を、小さい k で組んだ配列から足した"));
+                return Get_前の段を足した索引(p_引数, p_一時ディレクトリ, p_ファイル群, l_区間群);
             }
 
             long l_残した数;
@@ -543,6 +588,54 @@ namespace Tsugiki.Cores.Pipeline
             }
 
             return KmerCounting.Get_カットオフを決めた索引(Path.Combine(p_一時ディレクトリ, C_間引いた後のkmer作業ディレクトリ名), p_引数.A_k長, p_ファイル群, p_引数);
+        }
+
+        /// <summary>
+        /// 浅いデータを小さい k から順に組み、最後の段の配列群を返す
+        /// </summary>
+        /// <param name="p_引数">実行時引数 (変えない)</param>
+        /// <param name="p_一時ディレクトリ">一時ディレクトリ</param>
+        /// <param name="p_リード長">観測したリード長、分からなければ null</param>
+        /// <param name="p_深さ">組み上げの k での、k-mer の深さの見積り</param>
+        /// <returns>組み上げの k の索引に足す配列群 (段をやめたら空)</returns>
+        private static List<string> Get_小さいkで組んだ配列群(Parameters p_引数, string p_一時ディレクトリ, int? p_リード長, ulong p_深さ)
+        {
+            Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] 深さが約 {p_深さ} 倍と浅いので、小さい k ({string.Join(C_項目区切り, KmerLadder.C_段群.Select(static x => x.A_k長))}) から順に組み、できた配列の k-mer を次の k に足す"));
+            List<string> l_配列群 = [];
+            foreach (var (l_k長, l_カットオフ) in KmerLadder.C_段群)
+            {
+                using var l_計測 = new StageTimer($"ladder k={l_k長}");
+                var l_置き場 = Path.Combine(p_一時ディレクトリ, C_小さいkの作業ディレクトリ名, FormattableString.Invariant($"k{l_k長}"));
+                _ = Directory.CreateDirectory(l_置き場);
+                var (l_形群, _, _) = Get_形を決めた配列群と変異(p_引数.Get_kを変えた写し(l_k長, l_カットオフ), l_置き場, p_リード長, l_配列群);
+                if (l_形群.Count == 0)
+                {
+                    Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] k={l_k長} の段で使える配列がないか、ウイルスのゲノムより多くの k-mer (上限 {KmerLadder.C_残るkmerの上限:N0} 個) が残ったので、小さい k から組むのをやめた"));
+                    return [];
+                }
+
+                l_配列群 = KmerLadder.Get_使う配列群(l_形群.Select(static x => x.A_配列), l_k長, p_引数.A_k長);
+                Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] k={l_k長} の段で {l_配列群.Count} 本 (合わせて {l_配列群.Sum(static x => (long)x.Length):N0} bp) を組んだ"));
+            }
+
+            return l_配列群;
+        }
+
+        /// <summary>
+        /// 決まったカットオフのまま、前の段の配列の k-mer をカットオフと同じ回数だけ足して数え直した索引を作る
+        /// </summary>
+        /// <param name="p_引数">カットオフの決まった実行時引数</param>
+        /// <param name="p_一時ディレクトリ">一時ディレクトリ</param>
+        /// <param name="p_ファイル群">リードのファイルのパスと Phred オフセット</param>
+        /// <param name="p_配列群">足す区間の配列群</param>
+        /// <returns>まだカットオフを掛けていない索引</returns>
+        private static TrustedKmerIndex Get_前の段を足した索引(Parameters p_引数, string p_一時ディレクトリ, List<(string A_パス, int A_Phredオフセット)> p_ファイル群, IReadOnlyList<string> p_配列群)
+        {
+            var l_置き場 = Path.Combine(p_一時ディレクトリ, C_小さいkの作業ディレクトリ名);
+            _ = Directory.CreateDirectory(l_置き場);
+            var l_足すパス = Path.Combine(l_置き場, FormattableString.Invariant($"to_k{p_引数.A_k長}.fastq"));
+            KmerLadder.V_書き出し(p_配列群, p_引数.A_kmerカットオフ, l_足すパス);
+            return KmerCounting.Get_カットオフを決めた索引(Path.Combine(l_置き場, FormattableString.Invariant($"count_k{p_引数.A_k長}")), p_引数.A_k長, [.. p_ファイル群, (l_足すパス, KmerLadder.C_Phredオフセット)], p_引数.Get_kを変えた写し(p_引数.A_k長, p_引数.A_kmerカットオフ));
         }
 
         /// <summary>
