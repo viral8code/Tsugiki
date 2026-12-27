@@ -195,6 +195,8 @@ namespace Tsugiki.Cores.Pipeline
                 return;
             }
 
+            // 末尾の G が残っていると、アダプターの頭が末端に見えないので、先に削る
+            PolyGTrimmer.V_削る(l_引数, l_一時ディレクトリ);
             // アダプターを切ったら、リード長と k も切ったリードで決める (切らないライブラリはファイルが同じなので、結果も同じ)
             AdapterTrimmer.V_切る(l_引数, l_一時ディレクトリ);
             var l_リード長 = ReadLengthSniffer.Get_梯子上限のリード長(l_引数.A_ライブラリ群, out var l_リード長分布);
