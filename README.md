@@ -25,7 +25,7 @@
 
 ### ソースからビルドする
 
-[.NET 10 SDK](https://dotnet.microsoft.com/download) が必要です。
+[.NET 11 SDK](https://dotnet.microsoft.com/download) が必要です。
 
 ```bash
 git clone https://github.com/viral8code/Tsugiki.git
