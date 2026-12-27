@@ -33,56 +33,57 @@ namespace Tsugiki.IO
         {
             var l_引数 = new Parameters();
             HashSet<string> l_指定済み = [];
+            var l_位置 = 0;
+            var l_キー = string.Empty;
             try
             {
-                var l_位置 = 0;
                 while (l_位置 < p_引数列.Length)
                 {
-                    var l_キー = p_引数列[l_位置++];
+                    l_キー = p_引数列[l_位置++];
                     _ = l_指定済み.Add(l_キー);
                     switch (l_キー)
                     {
                         case Consts.引数キー.リード1のパス:
-                            l_引数.A_順リードのパス = p_引数列[l_位置++];
+                            l_引数.A_順リードのパス = Get_値(p_引数列, l_位置++);
                             break;
                         case Consts.引数キー.リード2のパス:
-                            l_引数.A_逆リードのパス = p_引数列[l_位置++];
+                            l_引数.A_逆リードのパス = Get_値(p_引数列, l_位置++);
                             break;
                         case Consts.引数キー.シングルのパス:
-                            l_引数.A_シングルのパス = p_引数列[l_位置++];
+                            l_引数.A_シングルのパス = Get_値(p_引数列, l_位置++);
                             break;
                         case Consts.引数キー.長リードのパス:
-                            l_引数.A_長リードのパス = p_引数列[l_位置++];
+                            l_引数.A_長リードのパス = Get_値(p_引数列, l_位置++);
                             break;
                         case Consts.引数キー.k長:
-                            l_引数.Set_指定k長(int.Parse(p_引数列[l_位置++]));
+                            l_引数.Set_指定k長(int.Parse(Get_値(p_引数列, l_位置++)));
                             break;
                         case Consts.引数キー.kmerカットオフ:
-                            l_引数.A_kmerカットオフ = ulong.Parse(p_引数列[l_位置++]);
+                            l_引数.A_kmerカットオフ = ulong.Parse(Get_値(p_引数列, l_位置++));
                             break;
                         case Consts.引数キー.Phredオフセット:
-                            l_引数.A_Phredオフセット = int.Parse(p_引数列[l_位置++]);
+                            l_引数.A_Phredオフセット = int.Parse(Get_値(p_引数列, l_位置++));
                             break;
                         case Consts.引数キー.クオリティカットオフ:
-                            l_引数.A_クオリティカットオフ = int.Parse(p_引数列[l_位置++]);
+                            l_引数.A_クオリティカットオフ = int.Parse(Get_値(p_引数列, l_位置++));
                             break;
                         case Consts.引数キー.間引き深さ:
-                            l_引数.A_間引き深さ = ulong.Parse(p_引数列[l_位置++]);
+                            l_引数.A_間引き深さ = ulong.Parse(Get_値(p_引数列, l_位置++));
                             break;
                         case Consts.引数キー.メモリ予算:
-                            l_引数.A_メモリ予算 = p_引数列[l_位置++];
+                            l_引数.A_メモリ予算 = Get_値(p_引数列, l_位置++);
                             break;
                         case Consts.引数キー.メモリ上限:
-                            l_引数.A_メモリ上限 = p_引数列[l_位置++];
+                            l_引数.A_メモリ上限 = Get_値(p_引数列, l_位置++);
                             break;
                         case Consts.引数キー.一時ディレクトリ削除:
                             l_引数.A_Is一時ディレクトリ削除 = true;
                             break;
                         case Consts.引数キー.一時ディレクトリ:
-                            l_引数.A_一時ディレクトリ = p_引数列[l_位置++];
+                            l_引数.A_一時ディレクトリ = Get_値(p_引数列, l_位置++);
                             break;
                         case Consts.引数キー.スレッド数:
-                            l_引数.A_スレッド数 = int.Parse(p_引数列[l_位置++]);
+                            l_引数.A_スレッド数 = int.Parse(Get_値(p_引数列, l_位置++));
                             break;
                         case Consts.引数キー.ヘルプ:
                             l_引数.A_Isヘルプモード = true;
@@ -91,35 +92,34 @@ namespace Tsugiki.IO
                             l_引数.A_Isバージョンモード = true;
                             break;
                         case Consts.引数キー.言語:
-                            l_引数.A_言語 = Get_言語(p_引数列[l_位置++]);
+                            l_引数.A_言語 = Get_言語(Get_値(p_引数列, l_位置++));
                             break;
                         case Consts.引数キー.オンメモリ:
                             l_引数.A_Isオンメモリ = true;
                             break;
                         case Consts.引数キー.ログ水準:
-                            l_引数.A_ログ水準 = Get_ログ水準(p_引数列[l_位置++]);
+                            l_引数.A_ログ水準 = Get_ログ水準(Get_値(p_引数列, l_位置++));
                             break;
                         case Consts.引数キー.アダプター切り:
-                            l_引数.A_アダプター切り = Get_アダプター切り(p_引数列[l_位置++]);
+                            l_引数.A_アダプター切り = Get_アダプター切り(Get_値(p_引数列, l_位置++));
                             break;
                         case Consts.引数キー.アンプリコン:
-                            l_引数.A_アンプリコン扱い = Get_アンプリコン扱い(p_引数列[l_位置++]);
+                            l_引数.A_アンプリコン扱い = Get_アンプリコン扱い(Get_値(p_引数列, l_位置++));
                             break;
                         case Consts.引数キー.プライマー:
-                            l_引数.A_プライマーのパス = p_引数列[l_位置++];
+                            l_引数.A_プライマーのパス = Get_値(p_引数列, l_位置++);
                             break;
                         case Consts.引数キー.変異の書き方:
-                            l_引数.A_変異の書き方 = Get_変異の書き方(p_引数列[l_位置++]);
+                            l_引数.A_変異の書き方 = Get_変異の書き方(Get_値(p_引数列, l_位置++));
                             break;
                         default:
                             throw new ArgumentException($"Unknown argument: {l_キー}");
                     }
                 }
             }
-            catch (Exception l_例外)
+            catch (Exception l_例外) when (l_例外 is FormatException or OverflowException)
             {
-                Logger.V_出力_エラー(Logger.Get_メソッド名(), l_例外);
-                throw;
+                throw new ArgumentException($"{l_キー}: \"{p_引数列[l_位置 - 1]}\" is not a valid integer", l_例外);
             }
 
             if (l_引数.A_Isヘルプモード || l_引数.A_Isバージョンモード)
@@ -135,22 +135,17 @@ namespace Tsugiki.IO
 
             if (l_引数.A_ライブラリ数 == 0 && l_引数.A_長リードのパス.Length == 0)
             {
-                Logger.V_出力_エラー(Logger.Get_メソッド名(), new ArgumentException(C_リードパス未指定メッセージ));
                 throw new ArgumentException(C_リードパス未指定メッセージ);
             }
 
             if (!l_引数.A_Isライブラリ数が一致)
             {
-                var l_例外 = new ArgumentException(C_ペアライブラリ数不一致メッセージ);
-                Logger.V_出力_エラー(Logger.Get_メソッド名(), l_例外);
-                throw l_例外;
+                throw new ArgumentException(C_ペアライブラリ数不一致メッセージ);
             }
 
             if (Get_相反する指定(l_指定済み, l_引数) is { } l_理由)
             {
-                var l_例外 = new ArgumentException(l_理由);
-                Logger.V_出力_エラー(Logger.Get_メソッド名(), l_例外);
-                throw l_例外;
+                throw new ArgumentException(l_理由);
             }
 
             if (!l_指定済み.Contains(Consts.引数キー.メモリ予算))
@@ -195,6 +190,17 @@ namespace Tsugiki.IO
         #endregion
 
         #region 内部メソッド
+
+        /// <summary>
+        /// キーに続く値を返す
+        /// </summary>
+        /// <param name="p_引数列">コマンドライン引数</param>
+        /// <param name="p_位置">値の位置</param>
+        /// <returns>値</returns>
+        private static string Get_値(string[] p_引数列, int p_位置)
+        {
+            return p_位置 < p_引数列.Length ? p_引数列[p_位置] : throw new ArgumentException($"{p_引数列[p_位置 - 1]} needs a value");
+        }
 
         /// <summary>
         /// -lang の綴りを言語にする

@@ -33,11 +33,6 @@ namespace Tsugiki.Cores.Pipeline
         private const string C_入力配置の制約メッセージ = "Input reads must be outside the output directory";
 
         /// <summary>
-        /// 出力先が既にあるときのメッセージ
-        /// </summary>
-        private const string C_出力先が既にあるメッセージ = "Output directory already exists; choose a new -t directory";
-
-        /// <summary>
         /// 通した少数側の割合の合計がこれを超えた配列に、株が混ざっているかもしれない印 (mixture=possible) を付ける
         /// </summary>
         public const double C_混ざりの恐れの割合の合計 = 0.5D;
@@ -94,6 +89,11 @@ namespace Tsugiki.Cores.Pipeline
                 V_実行(p_引数列);
                 return 0;
             }
+            catch (開始できない例外 l_例外)
+            {
+                Logger.V_出力_標準エラー(メッセージID.開始できない, l_例外.Message);
+                return 1;
+            }
             catch (Exception l_例外)
             {
                 Logger.V_出力_エラー(C_項目_Unhandled_Tsugiki_s_method, l_例外);
@@ -128,6 +128,23 @@ namespace Tsugiki.Cores.Pipeline
         }
 
         /// <summary>
+        /// 引数を解釈する (誤りは、理由だけを出して止まる例外にする)
+        /// </summary>
+        /// <param name="p_引数列">コマンドライン引数</param>
+        /// <returns>実行時引数</returns>
+        private static Parameters Get_実行時引数(string[] p_引数列)
+        {
+            try
+            {
+                return ArgumentsReader.Get_実行時引数(p_引数列);
+            }
+            catch (ArgumentException l_例外)
+            {
+                throw new 開始できない例外(l_例外.Message);
+            }
+        }
+
+        /// <summary>
         /// 引数を解釈して、リードの下調べから unitig の書き出しまでを走らせる
         /// </summary>
         /// <param name="p_引数列">コマンドライン引数</param>
@@ -140,7 +157,7 @@ namespace Tsugiki.Cores.Pipeline
                 return;
             }
 
-            var l_引数 = ArgumentsReader.Get_実行時引数(p_引数列);
+            var l_引数 = Get_実行時引数(p_引数列);
             ConfigurationManager.A_実行時引数 = l_引数;
             Messages.A_言語 = l_引数.A_言語;
             Logger.A_水準 = l_引数.A_ログ水準;
@@ -245,15 +262,13 @@ namespace Tsugiki.Cores.Pipeline
             {
                 if (!string.IsNullOrWhiteSpace(l_入力) && Path.GetFullPath(l_入力).StartsWith(l_絶対作業パス, StringComparison.OrdinalIgnoreCase))
                 {
-                    throw new ArgumentException(C_入力配置の制約メッセージ);
+                    throw new 開始できない例外(C_入力配置の制約メッセージ);
                 }
             }
 
             if (Path.Exists(l_一時ディレクトリ))
             {
-                Logger.V_出力(メッセージID.一時ディレクトリが既にある, p_引数.A_一時ディレクトリ);
-                Logger.V_出力(メッセージID.パスの確認);
-                throw new IOException(C_出力先が既にあるメッセージ);
+                throw new 開始できない例外(Messages.Get_文言(メッセージID.一時ディレクトリが既にある, p_引数.A_一時ディレクトリ));
             }
 
             _ = Directory.CreateDirectory(l_一時ディレクトリ);

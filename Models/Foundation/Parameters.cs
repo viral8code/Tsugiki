@@ -334,7 +334,7 @@ namespace Tsugiki.Models.Foundation
             {
                 if (!Consts.許容Phredオフセット.Contains(value))
                 {
-                    throw new ArgumentException($"Phred value is must {string.Join(C_選択肢区切り, Consts.許容Phredオフセット)}");
+                    throw new ArgumentException($"Phred value must be {string.Join(C_選択肢区切り, Consts.許容Phredオフセット)}");
                 }
 
                 this._Phredオフセット = value;

@@ -45,6 +45,22 @@ namespace Tsugiki.Tests.IO
         }
 
         /// <summary>
+        /// 値のないキーと数でない値は、どのキーの誤りかが分かる理由で断る
+        /// </summary>
+        /// <param name="p_値">キーに続く値、なければ null</param>
+        /// <param name="p_理由">見込む理由</param>
+        [Theory]
+        [InlineData(null, "-k needs a value")]
+        [InlineData("abc", "-k: \"abc\" is not a valid integer")]
+        [InlineData("99999999999", "-k: \"99999999999\" is not a valid integer")]
+        public void V_値の誤りはキーを示して断る(string? p_値, string p_理由)
+        {
+            string[] l_引数列 = p_値 is null ? [Consts.引数キー.k長] : [Consts.引数キー.k長, p_値];
+            var l_例外 = Assert.Throws<ArgumentException>(() => ArgumentsReader.Get_実行時引数(l_引数列));
+            Assert.Equal(p_理由, l_例外.Message);
+        }
+
+        /// <summary>
         /// ペアのリードと k を読み、k は明示指定として扱う
         /// </summary>
         [Fact]
