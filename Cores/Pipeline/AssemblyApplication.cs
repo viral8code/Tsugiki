@@ -290,11 +290,11 @@ namespace Tsugiki.Cores.Pipeline
             List<string> l_本体群 = [.. l_配列群.Select(static x => x.A_配列)];
             l_配列群 = Get_少数側を足した配列群(l_配列群, l_変異, p_引数.A_k長);
             l_配列群 = [.. l_配列群, .. Get_残りから組んだ配列群(p_引数, p_一時ディレクトリ, l_配列群, l_本体群)];
-            var l_残す番号群 = HomopolymerFilter.Get_残す番号群([.. l_配列群.Select(static x => x.A_配列)], p_引数.A_k長);
-            if (l_残す番号群.Count < l_配列群.Count)
+            var l_残した配列群 = HomopolymerFilter.Get_残した配列群(l_配列群, p_引数.A_k長);
+            if (l_残した配列群.Count < l_配列群.Count)
             {
-                Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] 1 種類の塩基だけでできた、どこにも繋がらない配列 {l_配列群.Count - l_残す番号群.Count} 本を書き出さない (読めなかったリードや poly(A) だけのリードなど)"));
-                l_配列群 = [.. l_残す番号群.Select(x => l_配列群[x])];
+                Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] 1 種類の塩基だけでできた、どこにも繋がらない配列 {l_配列群.Count - l_残した配列群.Count} 本を書き出さない (読めなかったリードや poly(A) だけのリードなど)"));
+                l_配列群 = l_残した配列群;
             }
 
             var l_出力パス = Path.Combine(p_一時ディレクトリ, Consts.Unitigファイル名);

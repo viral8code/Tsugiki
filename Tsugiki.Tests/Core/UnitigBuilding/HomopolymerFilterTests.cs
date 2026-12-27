@@ -1,4 +1,5 @@
 ﻿using Tsugiki.Cores.UnitigBuilding;
+using Tsugiki.Models.UnitigBuilding;
 
 namespace Tsugiki.Tests.Core.UnitigBuilding
 {
@@ -51,6 +52,34 @@ namespace Tsugiki.Tests.Core.UnitigBuilding
         {
             Assert.Equal([0, 1], HomopolymerFilter.Get_残す番号群(["AAAAAAA", "CCCCCCC"], C_k長));
             Assert.Empty(HomopolymerFilter.Get_残す番号群([], C_k長));
+        }
+
+        /// <summary>
+        /// 前の配列を除いても、少数側の親の番号は同じ配列を指す。親そのものを除いたら、親と位置を書かない
+        /// </summary>
+        [Fact]
+        public void V_除いた後も親の番号が同じ配列を指す()
+        {
+            List<形を決めた配列> l_配列群 =
+            [
+                new("ACGTTGCAT", 配列の形.断片),
+                new("CCCCCCC", 配列の形.断片),
+                new("GGATCCATT", 配列の形.断片),
+                Get_少数側("ACGTAGCAT", 1),
+                Get_少数側("GGATGCATT", 3),
+                Get_少数側("CCCTCCC", 2),
+            ];
+
+            var l_結果 = HomopolymerFilter.Get_残した配列群(l_配列群, C_k長);
+
+            Assert.Equal(["ACGTTGCAT", "GGATCCATT", "ACGTAGCAT", "GGATGCATT", "CCCTCCC"], l_結果.Select(static x => x.A_配列));
+            Assert.Equal([1, 2, null], l_結果.Skip(2).Select(static x => x.A_少数側!.A_親番号));
+            Assert.Equal([4, 4, null], l_結果.Skip(2).Select(static x => x.A_少数側!.A_位置));
+
+            static 形を決めた配列 Get_少数側(string p_配列, int p_親番号)
+            {
+                return new 形を決めた配列(p_配列, 配列の形.断片) { A_少数側 = new 少数側の印(p_親番号, 4, 0.2, 泡の種類.置換) };
+            }
         }
 
         #endregion
