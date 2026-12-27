@@ -14,6 +14,7 @@
 
 - Windows (x64)
 - Linux (x64)：Ubuntu 24.04 で動作を確認しています
+- Linux (arm64) / macOS：Releases で実行ファイルを配っていますが、動作は確認していません
 
 試した公開データの多くは、4 スレッドで数分以内、メモリ 4 GB 以下で組めました。宿主のリードが多い試料では、17 分・5.1 GB かかったものもあります。
 
@@ -21,7 +22,21 @@
 
 ### 実行ファイルを使う
 
-最初のリリースは準備中です。公開後は [Releases](https://github.com/viral8code/Tsugiki/releases) から、OS に合うファイルをダウンロードして展開します。.NET のインストールは要りません。それまでは、ソースからビルドしてください。
+1. [Releases](https://github.com/viral8code/Tsugiki/releases/latest) から、OS に合うファイルをダウンロードします (Windows は `win-x64.zip`、Linux は `linux-x64.tar.gz` で終わるもの)
+2. 展開します。中身は実行ファイル 1 つで、.NET のインストールは要りません
+3. 展開したフォルダで、次のコマンドを実行します。ヘルプが表示されれば準備完了です
+
+Windows (PowerShell):
+
+```powershell
+.\Tsugiki.exe -h
+```
+
+Linux / macOS:
+
+```bash
+./Tsugiki -h
+```
 
 ### ソースからビルドする
 
@@ -49,7 +64,7 @@ dotnet publish Tsugiki.csproj -c Release -p:PublishAot=false -o publish
 
 ## 使い方
 
-このあとの例は Windows の書き方で、`Tsugiki.exe` のあるフォルダで実行します。Linux では `.\Tsugiki.exe` を `./Tsugiki` に読み替えてください。
+このあとの例は Windows の書き方で、`Tsugiki.exe` のあるフォルダで実行します。Linux と macOS では `.\Tsugiki.exe` を `./Tsugiki` に読み替えてください。
 
 ペアエンドのショートリード:
 
