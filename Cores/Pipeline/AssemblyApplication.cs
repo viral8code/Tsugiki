@@ -200,14 +200,15 @@ namespace Tsugiki.Cores.Pipeline
             if (l_引数.A_長リードのパス.Length > 0)
             {
                 // 長いリードは de Bruijn グラフとは別の経路で組み立てる
+                Logger.V_出力_設定(l_引数);
                 Logger.V_出力_タイムスタンプ();
+                Logger.V_出力(メッセージID.Unitig構築開始);
                 LongReadAssembler.V_組み立て(l_引数, l_一時ディレクトリ);
                 if (l_引数.A_Is一時ディレクトリ削除)
                 {
                     V_削除_中間ファイル(l_一時ディレクトリ);
                 }
 
-                Logger.V_出力(メッセージID.開発中);
                 Logger.V_出力_タイムスタンプ();
                 return;
             }
@@ -237,7 +238,7 @@ namespace Tsugiki.Cores.Pipeline
                 PairMerger.V_繋ぐ(l_引数, l_一時ディレクトリ);
             }
 
-            Logger.V_出力_そのまま(l_引数.ToString());
+            Logger.V_出力_設定(l_引数);
             Logger.V_出力_タイムスタンプ();
             V_書き出し_unitig(l_引数, l_一時ディレクトリ, l_リード長);
             if (l_引数.A_Is一時ディレクトリ削除)
@@ -245,7 +246,6 @@ namespace Tsugiki.Cores.Pipeline
                 V_削除_中間ファイル(l_一時ディレクトリ);
             }
 
-            Logger.V_出力(メッセージID.開発中);
             Logger.V_出力_タイムスタンプ();
         }
 
@@ -306,7 +306,7 @@ namespace Tsugiki.Cores.Pipeline
                 }
             }
 
-            Logger.V_出力(メッセージID.Unitigを書き出した, l_配列群.Count, l_出力パス);
+            ResultReporter.V_出力_まとめ(l_配列群, l_出力パス);
         }
 
         /// <summary>

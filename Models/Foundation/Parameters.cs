@@ -65,6 +65,16 @@ namespace Tsugiki.Models.Foundation
         private const string C_間引かない表示 = "off";
 
         /// <summary>
+        /// あとで自動で決める設定の表示
+        /// </summary>
+        private const string C_自動の表示 = "auto";
+
+        /// <summary>
+        /// 自動で決めた値に添える印
+        /// </summary>
+        private const string C_自動の印 = " (auto)";
+
+        /// <summary>
         /// パスの一覧の区切り
         /// </summary>
         private const string C_パス一覧の区切り = ",";
@@ -585,32 +595,50 @@ namespace Tsugiki.Models.Foundation
         /// <returns></returns>
         public override string ToString()
         {
-            return $"""
+            // 長いリードの組み立てに関わらない設定は、効くと誤解されないよう書かない
+            var l_Is長いリード = this.A_長リードのパス.Length > 0;
+            List<string> l_行群 = [string.Empty, "============= Parameters =============", string.Empty];
+            if (l_Is長いリード)
+            {
+                l_行群.Add($"long reads: {this.A_長リードのパス}");
+            }
 
-                ============= Parameters =============
+            if (this.A_ライブラリ群.Count > 0)
+            {
+                l_行群.Add(this.Get_ライブラリ表示());
+            }
 
-                {this.Get_ライブラリ表示()}
-                kmer: {this.A_k長}
-                kmer cutoff: {this.A_kmerカットオフ}
-                phred: {(this._Phredオフセット群.Count > 1 ? string.Join(C_項目区切り, this._Phredオフセット群) : this.A_Phredオフセット.ToString())}
-                quality cutoff: {this.A_クオリティカットオフ}
-                depth thinning target: {(this.A_間引き深さ == 0UL ? C_間引かない表示 : this.A_間引き深さ.ToString(System.Globalization.CultureInfo.InvariantCulture))}
-                adapter trimming: {Get_アダプター切り名(this.A_アダプター切り)}
-                amplicon: {Get_アンプリコン扱い名(this.A_アンプリコン扱い)}
-                primers: {this.A_プライマーのパス}
-                minor variants: {(this.A_変異の書き方 == 変異の書き方.切る ? Consts.変異の書き方名.切る : Consts.変異の書き方名.通す)}
-                {(this.A_Isオンメモリ ? C_オンメモリのメモリ予算の見出し : C_メモリ予算の見出し)}: {this.A_メモリ予算}
-                {C_メモリ上限の見出し}: {this.A_メモリ上限 ?? C_メモリ上限なしの表示}
-                keep intermediate data in memory : {this.A_Isオンメモリ}
-                temp directory : {this.A_一時ディレクトリ}
-                delete temp directory when finished : {this.A_Is一時ディレクトリ削除}
-                thread count : {this.A_スレッド数}
-                message language : {Get_言語名(this.A_言語)}
-                console log level : {Get_ログ水準名(this.A_ログ水準)}
+            if (this.A_プライマーのパス.Length > 0)
+            {
+                l_行群.Add($"primers: {this.A_プライマーのパス}");
+            }
 
-                ======================================
+            if (!l_Is長いリード)
+            {
+                l_行群.Add($"kmer: {this.A_k長}{(this.A_Isk長明示指定 ? string.Empty : C_自動の印)}");
+                l_行群.Add($"kmer cutoff: {(this.A_Iskmerカットオフ明示指定 ? this.A_kmerカットオフ.ToString(System.Globalization.CultureInfo.InvariantCulture) : C_自動の表示)}");
+                l_行群.Add($"phred: {(this._Phredオフセット群.Count > 1 ? string.Join(C_項目区切り, this._Phredオフセット群) : this.A_Phredオフセット.ToString())}");
+                l_行群.Add($"quality cutoff: {this.A_クオリティカットオフ}");
+                l_行群.Add($"depth thinning target: {(this.A_間引き深さ == 0UL ? C_間引かない表示 : this.A_間引き深さ.ToString(System.Globalization.CultureInfo.InvariantCulture))}");
+                l_行群.Add($"adapter trimming: {Get_アダプター切り名(this.A_アダプター切り)}");
+            }
 
-                """;
+            l_行群.Add($"amplicon: {Get_アンプリコン扱い名(this.A_アンプリコン扱い)}");
+            if (!l_Is長いリード)
+            {
+                l_行群.Add($"minor variants: {(this.A_変異の書き方 == 変異の書き方.切る ? Consts.変異の書き方名.切る : Consts.変異の書き方名.通す)}");
+                l_行群.Add($"{(this.A_Isオンメモリ ? C_オンメモリのメモリ予算の見出し : C_メモリ予算の見出し)}: {this.A_メモリ予算}");
+            }
+
+            l_行群.Add($"{C_メモリ上限の見出し}: {this.A_メモリ上限 ?? C_メモリ上限なしの表示}");
+            l_行群.Add($"keep intermediate data in memory: {this.A_Isオンメモリ}");
+            l_行群.Add($"output directory: {this.A_一時ディレクトリ}");
+            l_行群.Add($"delete intermediate files when finished: {this.A_Is一時ディレクトリ削除}");
+            l_行群.Add($"thread count: {this.A_スレッド数}");
+            l_行群.Add($"message language: {Get_言語名(this.A_言語)}");
+            l_行群.Add($"console log level: {Get_ログ水準名(this.A_ログ水準)}");
+            l_行群.AddRange([string.Empty, "======================================", string.Empty]);
+            return string.Join(Environment.NewLine, l_行群);
         }
 
         #endregion

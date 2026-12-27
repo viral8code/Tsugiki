@@ -236,7 +236,7 @@ namespace Tsugiki.Cores.UnitigBuilding
                 var l_種類 = l_ブロック.A_要素群.Count == 1 ? l_ブロック.A_要素群[0].A_泡.A_記録.A_種類 : 泡の種類.その他;
                 var l_記録 = new 変異の泡(l_通す道, l_残す道, l_種類, l_ブロック.A_通す数, l_ブロック.A_残す数, A_Is通した: true) { A_相のブロック = l_ブロック番号, A_Is同点 = l_ブロック.A_Is同点 };
                 l_置き換え[l_ブロック.A_要素群.Min(static x => x.A_泡.A_元の番号)] = l_記録;
-                Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] 相のブロック {l_ブロック番号}: 泡 {l_ブロック.A_要素群.Count} 個を連鎖で 1 本に通した (長さ {l_通す道.Length}, 通した株 {l_ブロック.A_通す数:F0}, 残した株 {l_ブロック.A_残す数:F0}, 割合 {l_記録.A_割合:F3}{(l_ブロック.A_Is同点 ? ", 同点" : string.Empty)})"));
+                Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] 相のブロック {l_ブロック番号}: バブル {l_ブロック.A_要素群.Count} 個を連鎖で 1 本に通した (長さ {l_通す道.Length}, 通した株 {l_ブロック.A_通す数:F0}, 残した株 {l_ブロック.A_残す数:F0}, 割合 {l_記録.A_割合:F3}{(l_ブロック.A_Is同点 ? ", 同点" : string.Empty)})"));
             }
 
             List<変異の泡> l_結果 = [];
@@ -656,7 +656,7 @@ namespace Tsugiki.Cores.UnitigBuilding
 
             if (l_刈った数 > 0)
             {
-                Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] 浅い行き止まりの枝と泡の浅い側を {l_刈った数} 本刈った (隣の道の {C_浅い枝の比:P0} 以下の深さ)"));
+                Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] 浅い行き止まりの枝とバブルの浅い側を {l_刈った数} 本刈った (隣の道の {C_浅い枝の比:P0} 以下の深さ)"));
             }
         }
 
@@ -1007,7 +1007,7 @@ namespace Tsugiki.Cores.UnitigBuilding
                     var (l_入口の深さ, l_出口の深さ) = (p_数え.Get_配列の深さ(l_泡.A_入口), p_数え.Get_配列の深さ(l_泡.A_出口));
                     var l_Is合う = p_数え.A_表!.Has両方の枝の窓(l_泡番) && Is深さが合う(l_枝の和, l_入口の深さ, l_出口の深さ);
                     var l_組の内訳 = l_番 > 0 && p_数え.Get_組(l_鎖[l_番 - 1].A_泡, l_泡番) is { } l_前の組 ? FormattableString.Invariant($"、前の泡との断片 {l_前の組.A_形ごとの数[0, 0]}/{l_前の組.A_形ごとの数[0, 1]}/{l_前の組.A_形ごとの数[1, 0]}/{l_前の組.A_形ごとの数[1, 1]} (位置 {l_前の組.A_位置の種類}, 向き {l_前の組.A_順の数}:{l_前の組.A_逆の数})") : string.Empty;
-                    Logger.V_出力_そのまま(FormattableString.Invariant($"[Debug] 泡 (枝 {l_泡.A_記録.A_多数側の道.Length} bp) の断片 {p_数え.A_枝の数[l_泡番, 0]}:{p_数え.A_枝の数[l_泡番, 1]}、前後の深さ {l_入口の深さ?.ToString("F0") ?? "-"}/{l_出口の深さ?.ToString("F0") ?? "-"}{(l_Is合う ? string.Empty : " (深さが合わず切ったまま)")}{l_組の内訳}"));
+                    Logger.V_出力_そのまま(FormattableString.Invariant($"[Debug] バブル (枝 {l_泡.A_記録.A_多数側の道.Length} bp) の断片 {p_数え.A_枝の数[l_泡番, 0]}:{p_数え.A_枝の数[l_泡番, 1]}、前後の深さ {l_入口の深さ?.ToString("F0") ?? "-"}/{l_出口の深さ?.ToString("F0") ?? "-"}{(l_Is合う ? string.Empty : " (深さが合わず切ったまま)")}{l_組の内訳}"));
                     if (!l_Is合う)
                     {
                         V_締める(l_ブロック群, l_今, p_数え);

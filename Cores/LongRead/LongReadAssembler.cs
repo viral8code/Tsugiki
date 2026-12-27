@@ -155,7 +155,7 @@ namespace Tsugiki.Cores.LongRead
                 }
             }
 
-            Logger.V_出力(メッセージID.Unitigを書き出した, l_配列群.Count, l_出力パス);
+            ResultReporter.V_出力_まとめ(l_配列群, l_出力パス);
         }
 
         /// <summary>

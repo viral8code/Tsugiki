@@ -125,6 +125,16 @@ namespace Tsugiki.Commons
         }
 
         /// <summary>
+        /// 実行の設定を、画面とファイルの両方へ出す
+        /// </summary>
+        /// <param name="p_引数">実行時引数</param>
+        public static void V_出力_設定(Parameters p_引数)
+        {
+            var l_文 = p_引数.ToString();
+            V_書き出し(l_文, l_文, p_Is標準エラー: false);
+        }
+
+        /// <summary>
         /// 標準の水準の画面にだけ出し、ファイルには残さない
         /// </summary>
         /// <param name="p_文">ファイルへ残す行を言い直した要約</param>

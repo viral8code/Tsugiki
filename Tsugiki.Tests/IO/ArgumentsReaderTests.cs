@@ -61,6 +61,31 @@ namespace Tsugiki.Tests.IO
         }
 
         /// <summary>
+        /// 設定の表は、指定した値をそのまま、指定していないカットオフを auto と書き、空のプライマーは書かない
+        /// </summary>
+        [Fact]
+        public void V_設定の表は自動の値を見分けられる()
+        {
+            string[] l_入力 = [Consts.引数キー.シングルのパス, this._ダミーリードパス[0], Consts.引数キー.k長, C_項目_41];
+            var l_表 = ArgumentsReader.Get_実行時引数(l_入力).ToString();
+            Assert.Contains("kmer: 41" + Environment.NewLine, l_表, StringComparison.Ordinal);
+            Assert.Contains("kmer cutoff: auto", l_表, StringComparison.Ordinal);
+            Assert.DoesNotContain("primers", l_表, StringComparison.Ordinal);
+            Assert.Contains("kmer cutoff: 7", ArgumentsReader.Get_実行時引数([.. l_入力, Consts.引数キー.kmerカットオフ, "7"]).ToString(), StringComparison.Ordinal);
+        }
+
+        /// <summary>
+        /// 長いリードの設定の表は、効かない k-mer の設定を書かない
+        /// </summary>
+        [Fact]
+        public void V_長いリードの設定の表はkmerを書かない()
+        {
+            var l_表 = ArgumentsReader.Get_実行時引数([Consts.引数キー.長リードのパス, this._ダミーリードパス[0]]).ToString();
+            Assert.Contains("long reads: " + this._ダミーリードパス[0], l_表, StringComparison.Ordinal);
+            Assert.DoesNotContain("kmer", l_表, StringComparison.Ordinal);
+        }
+
+        /// <summary>
         /// ペアのリードと k を読み、k は明示指定として扱う
         /// </summary>
         [Fact]
