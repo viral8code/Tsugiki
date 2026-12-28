@@ -242,6 +242,43 @@ namespace Tsugiki.Tests.Core.UnitigBuilding
         }
 
         /// <summary>
+        /// 記録のないバブルは深くても通して、本物の違いなら印を付けない。隣のもつれも同じ呼び出しで通し、もう通す所がなければ何も変えない
+        /// </summary>
+        [Fact]
+        public void 残ったバブルともつれを通し切る()
+        {
+            var l_ゲノム = Get_乱数配列(C_ゲノム長, 77);
+            var (l_株B, l_株C) = (Get_置換(Get_置換(l_ゲノム, 200), 400), Get_置換(l_ゲノム, 410));
+            var l_パス = this.Get_リードのファイル((l_ゲノム, 10), (l_株B, 5), (l_株C, 4));
+            using var l_索引 = this.Get_索引((l_ゲノム, 20), (l_株B, 10), (l_株C, 8));
+            var l_深さ計 = new OriginalDepthMeter(l_索引, [l_パス]);
+            var l_unitig群 = UnitigBuilder.Get_unitig群(l_索引);
+            Assert.True(l_unitig群.Count > 5);
+
+            var l_変異群 = BubblePhaser.Get_残りを通した変異(ref l_unitig群, C_k長, l_深さ計, [], [(l_パス, string.Empty)], []);
+            Assert.Equal(UnitigBuilder.Get_正規向き(l_ゲノム), UnitigBuilder.Get_正規向き(Assert.Single(l_unitig群)));
+            Assert.True(l_変異群.Count >= 3);
+            Assert.All(l_変異群, static x => Assert.True(x.A_Is通した && !x.A_Is根拠が薄い));
+
+            Assert.Same(l_変異群, BubblePhaser.Get_残りを通した変異(ref l_unitig群, C_k長, l_深さ計, l_変異群, [(l_パス, string.Empty)], []));
+        }
+
+        /// <summary>
+        /// 短い繰り返しの回数だけが違う道は、見分けられるまで前後を延ばして通す
+        /// </summary>
+        [Fact]
+        public void 繰り返しの回数が違う道も通す()
+        {
+            var l_ゲノム = Get_乱数配列(C_ゲノム長, 78);
+            var l_繰り返し = "ACTGA";
+            string Get_株(int p_回数) => l_ゲノム[..300] + string.Concat(Enumerable.Repeat(l_繰り返し, p_回数)) + l_ゲノム[300..];
+            var (l_株A, l_株B, l_株C) = (Get_株(5), Get_株(4), Get_株(3));
+            var (l_本体, l_変異群) = this.Get_組んだ結果([(l_株A, 10), (l_株B, 5), (l_株C, 4)], p_Is多数側を通す: true);
+            Assert.Equal(UnitigBuilder.Get_正規向き(l_株A), UnitigBuilder.Get_正規向き(Assert.Single(l_本体)));
+            Assert.Equal(2, l_変異群.Count(static x => x.A_Is通した));
+        }
+
+        /// <summary>
         /// 根拠の薄い少数側は、見出しに印を書く
         /// </summary>
         [Fact]
@@ -521,7 +558,7 @@ namespace Tsugiki.Tests.Core.UnitigBuilding
             var l_本体 = TipClipper.Get_先端を刈ったunitig群(l_索引, l_深さ計, p_Is多数側を通す, out _, out var l_変異群, out _, [(l_パス, string.Empty)]);
             if (p_Is多数側を通す)
             {
-                l_変異群 = BubblePhaser.Get_浅い泡を通した変異(ref l_本体, C_k長, l_深さ計, l_変異群, [(l_パス, string.Empty)]);
+                l_変異群 = BubblePhaser.Get_残った泡を通した変異(ref l_本体, C_k長, l_深さ計, l_変異群, [(l_パス, string.Empty)]);
             }
 
             return (l_株A, l_株B, l_本体, l_変異群);

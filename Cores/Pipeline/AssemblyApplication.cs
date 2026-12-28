@@ -420,16 +420,10 @@ namespace Tsugiki.Cores.Pipeline
                     l_unitig群 = SpanningReadJoiner.Get_繋いだunitig群(l_unitig群, p_引数.A_k長, FastqReader.Get_生リード列([.. l_ファイル群.Select(static x => x.A_パス)]), () => FastqReader.Get_クオリティつきリード列(l_ファイル群), out l_リードで繋いだ所);
                 }
 
-                // それでも残る、入口と出口が 1 つずつの広いもつれは、道ごとのリードの支えで通す
+                // それでも残る、入口と出口が 1 つずつの広いもつれは、道ごとのリードの支えで通す。まだ記録のないバブルも、少数側を別に残して通す
                 using (new StageTimer("phase tangles"))
                 {
-                    l_変異 = BubblePhaser.Get_広いもつれを通した変異(ref l_unitig群, p_引数.A_k長, l_深さ計, l_変異, p_引数.A_ライブラリ群, l_数えられない泡);
-                }
-
-                // 浅くて本物の違いか決められないバブルも、少数側を別に残して通す
-                using (new StageTimer("phase shallow bubbles"))
-                {
-                    l_変異 = BubblePhaser.Get_浅い泡を通した変異(ref l_unitig群, p_引数.A_k長, l_深さ計, l_変異, p_引数.A_ライブラリ群);
+                    l_変異 = BubblePhaser.Get_残りを通した変異(ref l_unitig群, p_引数.A_k長, l_深さ計, l_変異, p_引数.A_ライブラリ群, l_数えられない泡);
                 }
 
                 // 短い反復で道が分かれ、またぐリードもない所は、リード対で隣を決めて、ただ 1 つの道で繋ぐ
