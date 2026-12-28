@@ -51,6 +51,12 @@
         /// </summary>
         private readonly ParallelOptions _並列;
 
+        /// <summary>
+        /// 直前に当てた対象と、その結果 (切る所を探す、磨く、形を決めるの順に、同じ配列へ続けて当てる)
+        /// </summary>
+        /// <remarks>深いデータでは結果が 1 GB を超えるので、メモリが要るときに手放せるよう弱く持つ</remarks>
+        private readonly WeakReference<Tuple<byte[], List<ReadMapping>[]>?> _直前 = new(null);
+
         #endregion
 
         #region プロパティ
@@ -120,13 +126,19 @@
         /// 対象の配列に当たるリードを探し、リードごとの当たりを返す
         /// </summary>
         /// <param name="p_対象">符号の列</param>
-        /// <returns>リードの番号の順の当たり (当たらないリードは空)</returns>
+        /// <returns>リードの番号の順の当たり (当たらないリードは空)。使い回すので書き換えない</returns>
         public List<ReadMapping>[] Get_当たり群(ReadOnlySpan<byte> p_対象)
         {
+            if (this._直前.TryGetTarget(out var l_前) && p_対象.SequenceEqual(l_前.Item1))
+            {
+                return l_前.Item2;
+            }
+
             var l_索引 = new MinimizerIndex(p_対象);
             var l_候補 = p_対象.Length < C_絞る対象の長さ ? this.Get_候補(p_対象) : null;
             var l_結果 = new List<ReadMapping>[this.A_リード群.Count];
             _ = Parallel.For(0, this.A_リード群.Count, this._並列, x => l_結果[x] = l_候補 is null || l_候補[x] ? l_索引.Get_当たり群(x, this._目印群[x], this.A_リード群[x].Length) : []);
+            this._直前.SetTarget(Tuple.Create(p_対象.ToArray(), l_結果));
             return l_結果;
         }
 

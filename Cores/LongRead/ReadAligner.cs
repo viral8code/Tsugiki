@@ -154,29 +154,65 @@
         /// <returns>使った対象とリードの長さ</returns>
         private static (int A_対象, int A_リード) Get_延長の長さ(ReadOnlySpan<byte> p_対象, ReadOnlySpan<byte> p_リード)
         {
-            var l_行 = new int[p_リード.Length + 1];
-            for (var l_j = 0; l_j <= p_リード.Length; l_j++)
+            // 残りがすべて一致しても今の最大を超えないマスは、通っても答えにならないので計算しない。
+            // 行ごとに、超えられるマスのある範囲だけを見る (範囲の外は、どの道も通れない値とみなす)
+            const int C_通れない = int.MinValue / 2;
+            var (l_n, l_m) = (p_対象.Length, p_リード.Length);
+            Span<int> l_行 = l_m < 512 ? stackalloc int[l_m + 2] : new int[l_m + 2];
+            l_行.Fill(C_通れない);
+            var (l_左, l_右) = (0, -1);
+            for (var l_j = 0; l_j <= l_m && (-C_不一致の減点 * l_j) + (C_一致の得点 * Math.Min(l_n, l_m - l_j)) > 0; l_j++)
             {
                 l_行[l_j] = -C_不一致の減点 * l_j;
+                l_右 = l_j;
             }
 
             var l_最大 = 0;
             var l_最大の位置 = (A_対象: 0, A_リード: 0);
-            for (var l_i = 1; l_i <= p_対象.Length; l_i++)
+            for (var l_i = 1; l_i <= l_n && l_左 <= l_右; l_i++)
             {
-                var l_斜め = l_行[0];
-                l_行[0] = -C_不一致の減点 * l_i;
-                for (var l_j = 1; l_j <= p_リード.Length; l_j++)
+                var l_塩基 = p_対象[l_i - 1];
+                var l_斜め = C_通れない;
+                var l_横 = C_通れない;
+                var (l_次の左, l_次の右) = (-1, -1);
+                var l_終わり = Math.Min(l_m, l_右 + 1);
+                for (var l_j = l_左; l_j <= l_m; l_j++)
                 {
-                    var l_値 = Math.Max(l_斜め + (p_対象[l_i - 1] == p_リード[l_j - 1] ? C_一致の得点 : -C_不一致の減点), Math.Max(l_行[l_j], l_行[l_j - 1]) - C_不一致の減点);
-                    l_斜め = l_行[l_j];
-                    l_行[l_j] = l_値;
+                    // 前の行の範囲を過ぎたら、横に進む道だけが残る
+                    if (l_j > l_終わり && l_横 <= C_通れない)
+                    {
+                        break;
+                    }
+
+                    var l_上 = l_行[l_j];
+                    var l_値 = Math.Max(l_上, l_横) - C_不一致の減点;
+                    if (l_j > 0)
+                    {
+                        l_値 = Math.Max(l_値, l_斜め + (l_塩基 == p_リード[l_j - 1] ? C_一致の得点 : -C_不一致の減点));
+                    }
+
+                    l_斜め = l_上;
                     if (l_値 > l_最大)
                     {
                         l_最大 = l_値;
                         l_最大の位置 = (l_i, l_j);
                     }
+
+                    if (l_値 + (C_一致の得点 * Math.Min(l_n - l_i, l_m - l_j)) > l_最大)
+                    {
+                        l_次の左 = l_次の左 < 0 ? l_j : l_次の左;
+                        l_次の右 = l_j;
+                    }
+                    else
+                    {
+                        l_値 = C_通れない;
+                    }
+
+                    l_行[l_j] = l_値;
+                    l_横 = l_値;
                 }
+
+                (l_左, l_右) = l_次の左 < 0 ? (0, -1) : (l_次の左, l_次の右);
             }
 
             return l_最大の位置;
@@ -195,6 +231,17 @@
             var l_m = p_リード.Length;
             if (l_n == 0)
             {
+                return;
+            }
+
+            if (p_対象.SequenceEqual(p_リード))
+            {
+                // 丸ごと同じなら、表を作っても斜めに進むだけになる
+                for (var l_i = 0; l_i < l_n; l_i++)
+                {
+                    p_位置群.Add(p_リードの位置 + l_i);
+                }
+
                 return;
             }
 
