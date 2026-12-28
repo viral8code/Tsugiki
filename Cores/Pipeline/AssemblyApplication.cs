@@ -453,6 +453,14 @@ namespace Tsugiki.Cores.Pipeline
                     l_unitig群 = PairOverlapJoiner.Get_繋いだ配列群(l_unitig群, p_引数.A_k長, Get_控えた頭の対群, () => FastqReader.Get_生リード列([.. KmerCounting.Get_ファイル群(p_引数).Select(static x => x.A_パス)]), x => [.. l_深さ計.Get_深さ群(x).Select(static y => y.A_合計)], Math.Max(1, p_引数.A_スレッド数), out var l_重なりで繋いだ所);
                     l_対で繋いだ所.AddRange(l_重なりで繋いだ所);
                 }
+
+                // 別々の段で通した相のブロックが隣り合う所は、連鎖を見直して、本体を同じ株の道にそろえる
+                using (new StageTimer("align phase blocks"))
+                {
+                    List<string> l_潰して残した道 = [.. l_潰した泡.Select(static x => x.A_残した道)];
+                    l_変異 = BlockPhaseAligner.Get_そろえた変異(ref l_unitig群, l_変異, p_引数.A_ライブラリ群, Math.Max(1, p_引数.A_スレッド数), l_埋めた道, l_リードで繋いだ所, l_対で繋いだ所, l_渡りの枝, l_浅い配列, l_折り返し, l_潰して残した道);
+                    l_潰した泡 = [.. l_潰した泡.Select((x, i) => x with { A_残した道 = l_潰して残した道[i] })];
+                }
             }
 
             List<形を決めた配列> l_配列群;
