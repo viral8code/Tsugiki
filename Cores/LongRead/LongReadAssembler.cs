@@ -338,6 +338,17 @@ namespace Tsugiki.Cores.LongRead
                         l_磨いた = Get_磨いた配列(p_集まり, l_断片, l_Is断片は環);
                     }
 
+                    if (!l_Is断片は環 && FoldbackTrimmer.Get_折り返しを除いた配列(l_磨いた) is { } l_除いた)
+                    {
+                        Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] 端で逆向きに折り返した {l_磨いた.Length - l_除いた.Length:N0} bp を除いた ({l_磨いた.Length:N0} → {l_除いた.Length:N0} bp)"));
+                        l_磨いた = l_除いた;
+                        if (l_磨いた.Length < C_配列の長さの下限)
+                        {
+                            V_説明済みにする(p_集まり, l_磨いた, false, l_説明済み);
+                            continue;
+                        }
+                    }
+
                     var (l_配列, l_深さ) = Get_形を決めた配列(p_集まり, l_磨いた, l_Is断片は環);
                     V_説明済みにする(p_集まり, l_磨いた, l_Is断片は環, l_説明済み);
                     // 磨く前は誤りが多くて重なりを見落とすことがあるので、磨いた後にもう一度確かめる
