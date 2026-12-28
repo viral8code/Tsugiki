@@ -309,7 +309,7 @@ namespace Tsugiki.Cores.LongRead
             var l_配列群 = Get_配列群(l_集まり, l_組み上げた ?? Get_組み上げた配列群(l_集まり));
             using (new StageTimer("short segments"))
             {
-                return ShortSegmentAssembler.Get_短い分節を足した配列群(l_配列群, l_集まり, l_長い割合, l_短いリード群, l_短い割合, p_引数.A_スレッド数);
+                return SegmentRescuer.Get_印を外した配列群(EndTagTrimmer.Get_端を落とした配列群(ShortSegmentAssembler.Get_短い分節を足した配列群(l_配列群, l_集まり, l_長い割合, l_短いリード群, l_短い割合, p_引数.A_スレッド数)));
             }
         }
 
