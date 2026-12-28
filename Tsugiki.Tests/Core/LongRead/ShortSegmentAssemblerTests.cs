@@ -34,7 +34,7 @@ namespace Tsugiki.Tests.Core.LongRead
             var l_集まり = new LongReadSet(Get_丸ごとのリード群(l_長い, 100, 3), 2);
             var l_本体 = LongReadAssembler.Get_配列群(l_集まり);
 
-            var l_足す = ShortSegmentAssembler.Get_足す配列群(l_本体, l_集まり, 1D, Get_丸ごとのリード群(l_短い, 80, 4), 1D, 2);
+            var l_足す = Get_足した配列群(l_本体, l_集まり, 1D, Get_丸ごとのリード群(l_短い, 80, 4), 1D, 2);
 
             _ = Assert.Single(l_本体);
             var l_配列 = Assert.Single(l_足す);
@@ -54,7 +54,7 @@ namespace Tsugiki.Tests.Core.LongRead
             var l_短い = p_Is本体の一部 ? l_長い[700..1500] : Get_乱数の配列(C_短い分節, 6);
             var l_集まり = new LongReadSet(Get_丸ごとのリード群(l_長い, 100, 7), 2);
 
-            Assert.Empty(ShortSegmentAssembler.Get_足す配列群(LongReadAssembler.Get_配列群(l_集まり), l_集まり, 1D, Get_丸ごとのリード群(l_短い, p_本数, 8), 1D, 2));
+            Assert.Empty(Get_足した配列群(LongReadAssembler.Get_配列群(l_集まり), l_集まり, 1D, Get_丸ごとのリード群(l_短い, p_本数, 8), 1D, 2));
         }
 
         // 短いリードを 1 割だけ読み込んだなら、元の深さは 10 倍
@@ -64,7 +64,7 @@ namespace Tsugiki.Tests.Core.LongRead
             var l_長い = Get_乱数の配列(C_長い分節, 9);
             var l_集まり = new LongReadSet(Get_丸ごとのリード群(l_長い, 100, 10), 2);
 
-            var l_足す = ShortSegmentAssembler.Get_足す配列群(LongReadAssembler.Get_配列群(l_集まり), l_集まり, 1D, Get_丸ごとのリード群(Get_乱数の配列(C_短い分節, 11), 10, 12), 0.1D, 2);
+            var l_足す = Get_足した配列群(LongReadAssembler.Get_配列群(l_集まり), l_集まり, 1D, Get_丸ごとのリード群(Get_乱数の配列(C_短い分節, 11), 10, 12), 0.1D, 2);
 
             Assert.InRange(Assert.Single(l_足す).A_混入!.A_相対深さ!.Value, 0.7D, 1.2D);
         }
@@ -74,10 +74,31 @@ namespace Tsugiki.Tests.Core.LongRead
         {
             var l_短い = Get_乱数の配列(C_短い分節, 13);
 
-            var l_配列 = Assert.Single(ShortSegmentAssembler.Get_足す配列群([], new LongReadSet([], 2), 1D, Get_丸ごとのリード群(l_短い, 60, 14), 1D, 2));
+            var l_配列 = Assert.Single(Get_足した配列群([], new LongReadSet([], 2), 1D, Get_丸ごとのリード群(l_短い, 60, 14), 1D, 2));
 
             Assert.True(l_配列.A_配列 == l_短い || l_配列.A_配列 == Get_逆相補(l_短い));
             Assert.Equal(1, l_配列.A_混入!.A_成分番号);
+        }
+
+        // 短い分節の丸ごとのリードは短い側にしかなく、長い側には 2 つくっついたリードだけがある
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void 短い分節どうしがくっついた配列は短いリードで組んだ配列に置き換える(bool p_Is逆向き)
+        {
+            var l_長い = Get_乱数の配列(C_長い分節, 15);
+            var l_短い = Get_乱数の配列(C_短い分節, 16);
+            var l_くっついた = l_短い + (p_Is逆向き ? Get_逆相補(l_短い) : l_短い);
+            var l_集まり = new LongReadSet([.. Get_丸ごとのリード群(l_長い, 100, 17), .. Get_丸ごとのリード群(l_くっついた, 12, 18)], 2);
+            var l_本体 = LongReadAssembler.Get_配列群(l_集まり);
+
+            var l_すべて = ShortSegmentAssembler.Get_短い分節を足した配列群(l_本体, l_集まり, 1D, Get_丸ごとのリード群(l_短い, 80, 19), 1D, 2);
+
+            // 逆向きの方は、先の組み立てで継ぎ目が切れて 1,000 塩基に届かず、出てこない
+            Assert.Equal(p_Is逆向き ? 1 : 2, l_本体.Count);
+            Assert.Equal(2, l_すべて.Count);
+            Assert.Equal(l_本体[0], l_すべて[0]);
+            Assert.True(l_すべて[1].A_配列 == l_短い || l_すべて[1].A_配列 == Get_逆相補(l_短い));
         }
 
         [Fact]
@@ -112,6 +133,16 @@ namespace Tsugiki.Tests.Core.LongRead
         #endregion
 
         #region 内部メソッド
+
+        /// <summary>
+        /// 後ろに足した配列だけを取り出す (先に組んだ配列はそのまま残っていることを確かめる)
+        /// </summary>
+        private static List<形を決めた配列> Get_足した配列群(List<形を決めた配列> p_配列群, LongReadSet p_集まり, double p_長い割合, List<byte[]> p_短いリード群, double p_短い割合, int p_スレッド数)
+        {
+            var l_すべて = ShortSegmentAssembler.Get_短い分節を足した配列群(p_配列群, p_集まり, p_長い割合, p_短いリード群, p_短い割合, p_スレッド数);
+            Assert.Equal(p_配列群, l_すべて.Take(p_配列群.Count));
+            return l_すべて[p_配列群.Count..];
+        }
 
         /// <summary>
         /// 分節を端から端まで読んだ、誤りを混ぜたリード (向きは交互)

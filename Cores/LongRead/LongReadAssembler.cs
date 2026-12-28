@@ -309,7 +309,7 @@ namespace Tsugiki.Cores.LongRead
             var l_配列群 = Get_配列群(l_集まり, l_組み上げた ?? Get_組み上げた配列群(l_集まり));
             using (new StageTimer("short segments"))
             {
-                return [.. l_配列群, .. ShortSegmentAssembler.Get_足す配列群(l_配列群, l_集まり, l_長い割合, l_短いリード群, l_短い割合, p_引数.A_スレッド数)];
+                return ShortSegmentAssembler.Get_短い分節を足した配列群(l_配列群, l_集まり, l_長い割合, l_短いリード群, l_短い割合, p_引数.A_スレッド数);
             }
         }
 
@@ -873,7 +873,7 @@ namespace Tsugiki.Cores.LongRead
 
             // 1 か所だけでは、末端の繰り返しの向きが違う分子が混ざる所などと区別しにくい。
             // 通して読んだリードがほとんどない所のほかは、多くの継ぎ目に共通の配列が付いていると分かった後の組み直しでだけ切る
-            var (l_断片群, l_継ぎ目群) = ChimericJunctionCutter.Get_切った断片群(p_集まり, p_配列, p_Is環, !p_集まり.A_Is継ぎ目で切る);
+            var (l_断片群, l_継ぎ目群) = ChimericJunctionCutter.Get_切った断片群(p_集まり, p_配列, p_Is環, !p_集まり.A_Is継ぎ目で切る, p_集まり.A_Is継ぎ目で切る);
             p_継ぎ目群?.AddRange(l_継ぎ目群);
             if (l_断片群 is null)
             {

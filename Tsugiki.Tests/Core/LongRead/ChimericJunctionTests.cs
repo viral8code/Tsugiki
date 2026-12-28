@@ -41,7 +41,7 @@ namespace Tsugiki.Tests.Core.LongRead
                 l_リード群.AddRange(Enumerable.Repeat<byte[]>([.. l_他, .. l_分節群[1]], 2));
             }
 
-            var (l_断片群, l_継ぎ目群) = ChimericJunctionCutter.Get_切った断片群(new LongReadSet(l_リード群, 2), l_配列, p_Is環: false, p_Is明らかだけ);
+            var (l_断片群, l_継ぎ目群) = ChimericJunctionCutter.Get_切った断片群(new LongReadSet(l_リード群, 2), l_配列, p_Is環: false, p_Is明らかだけ, p_Is同じ分節も: false);
 
             _ = Assert.Single(l_継ぎ目群);
             Assert.Equal(p_Is切る ? 2 : 0, l_断片群?.Count ?? 0);
@@ -61,7 +61,7 @@ namespace Tsugiki.Tests.Core.LongRead
                 l_リード群.AddRange(Enumerable.Repeat<byte[]>([.. l_ゲノム[7000..], .. l_ゲノム[..2000]], 10));
             }
 
-            Assert.Null(ChimericJunctionCutter.Get_切った断片群(new LongReadSet(l_リード群, 2), l_ゲノム, p_Is環, p_Is明らかだけ: false).A_断片群);
+            Assert.Null(ChimericJunctionCutter.Get_切った断片群(new LongReadSet(l_リード群, 2), l_ゲノム, p_Is環, p_Is明らかだけ: false, p_Is同じ分節も: true).A_断片群);
         }
 
         [Fact]
@@ -77,11 +77,44 @@ namespace Tsugiki.Tests.Core.LongRead
 
             // 継ぎ目が配列の端に来ないように回しておく
             byte[] l_回した = [.. l_環.AsSpan(700), .. l_環.AsSpan(0, 700)];
-            var (l_断片群, _) = ChimericJunctionCutter.Get_切った断片群(new LongReadSet(l_リード群, 2), l_回した, p_Is環: true, p_Is明らかだけ: false);
+            var (l_断片群, _) = ChimericJunctionCutter.Get_切った断片群(new LongReadSet(l_リード群, 2), l_回した, p_Is環: true, p_Is明らかだけ: false, p_Is同じ分節も: false);
 
             Assert.NotNull(l_断片群);
             Assert.Equal(2, l_断片群.Count);
             Assert.All(l_断片群, static x => Assert.InRange(x.Length, 1470, 1530));
+        }
+
+        // 越えるリードはどちらも同じ配列の中に当たるので、離れるリードはない
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void 同じ分節どうしがくっついた所は両側が並ぶことで見つけて切る(bool p_Is逆向き)
+        {
+            var l_分節 = Get_乱数の配列(1000, 41);
+            byte[] l_配列 = [.. l_分節, .. p_Is逆向き ? LongSequence.Get_逆相補(l_分節) : l_分節];
+            List<byte[]> l_リード群 = [.. Enumerable.Repeat(l_分節, 100), .. Enumerable.Repeat(LongSequence.Get_逆相補(l_分節), 100), .. Enumerable.Repeat(l_配列, 3)];
+
+            var l_集まり = new LongReadSet(l_リード群, 2);
+            var (l_断片群, _) = ChimericJunctionCutter.Get_切った断片群(l_集まり, l_配列, p_Is環: false, p_Is明らかだけ: true, p_Is同じ分節も: true);
+
+            // 末端の反復が本当に並ぶウイルスもあるので、頼まれなければ切らない
+            Assert.Null(ChimericJunctionCutter.Get_切った断片群(l_集まり, l_配列, p_Is環: false, p_Is明らかだけ: true, p_Is同じ分節も: false).A_断片群);
+            Assert.NotNull(l_断片群);
+            Assert.Equal(2, l_断片群.Count);
+            Assert.All(l_断片群, static x => Assert.InRange(x.Length, 980, 1020));
+        }
+
+        // 決まった末端を持つ分子の、末端どうしが繋がった所。両側は並ばない
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void 末端どうしが繋がった所は通すリードが少なくても切らない(bool p_Is環)
+        {
+            var l_ゲノム = Get_乱数の配列(6000, 51);
+            byte[] l_回した = [.. l_ゲノム[3000..], .. l_ゲノム[..3000]];
+            List<byte[]> l_リード群 = [.. Enumerable.Repeat(l_ゲノム, 100), .. Enumerable.Repeat(l_回した, 3)];
+
+            Assert.Null(ChimericJunctionCutter.Get_切った断片群(new LongReadSet(l_リード群, 2), l_回した, p_Is環, p_Is明らかだけ: true, p_Is同じ分節も: true).A_断片群);
         }
 
         [Fact]
