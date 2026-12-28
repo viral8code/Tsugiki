@@ -31,6 +31,16 @@ namespace Tsugiki.Cores.LongRead
         public const long C_塩基数の予算 = 120_000_000L;
 
         /// <summary>
+        /// 短い分節を組むのに使うリードの長さの下限
+        /// </summary>
+        public const int C_短いリードの長さの下限 = 300;
+
+        /// <summary>
+        /// 短い分節を組むのに読み込む塩基数の予算
+        /// </summary>
+        public const long C_短いリードの塩基数の予算 = 30_000_000L;
+
+        /// <summary>
         /// FASTQ の品質の Phred オフセット
         /// </summary>
         private const int C_Phredオフセット = 33;
@@ -72,52 +82,21 @@ namespace Tsugiki.Cores.LongRead
         /// <returns>選んだリード (ファイルの並び順)</returns>
         public static List<byte[]> Get_リード群(string p_パス, long p_予算 = C_塩基数の予算, int p_長さの下限 = C_長さの下限)
         {
-            List<(int A_番号, int A_長さ)> l_候補 = [];
-            var l_総数 = 0;
-            var l_総塩基数 = 0L;
-            foreach (var (_, l_配列, l_品質) in Get_レコード群(p_パス))
-            {
-                if (l_配列.Length >= p_長さの下限 && Get_平均品質(l_品質) >= C_平均品質の下限)
-                {
-                    l_候補.Add((l_総数, l_配列.Length));
-                    l_総塩基数 += l_配列.Length;
-                }
+            var (l_総数, l_群) = Get_長さの帯ごとの群(p_パス, [(p_長さの下限, int.MaxValue, p_予算)]);
+            V_出力_警告(l_総数, l_群[0].A_候補の数, p_長さの下限);
+            return l_群[0].A_リード群;
+        }
 
-                l_総数++;
-            }
-
-            var l_使う = new bool[l_総数];
-            var l_使う塩基数 = 0L;
-            foreach (var (l_番号, l_長さ) in l_候補.OrderBy(static x => Get_擬似乱数(x.A_番号)))
-            {
-                if (l_使う塩基数 >= p_予算)
-                {
-                    break;
-                }
-
-                l_使う[l_番号] = true;
-                l_使う塩基数 += l_長さ;
-            }
-
-            List<byte[]> l_結果 = [];
-            var l_位置 = 0;
-            foreach (var (_, l_配列, _) in Get_レコード群(p_パス))
-            {
-                if (l_使う[l_位置++])
-                {
-                    l_結果.Add(LongSequence.Get_符号列(Get_アダプターを除いた配列(l_配列)));
-                }
-            }
-
-            Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] 長いリード {l_総数:N0} 本のうち、長さ {p_長さの下限} bp 以上・平均品質 {C_平均品質の下限} 以上は {l_候補.Count:N0} 本 ({l_総塩基数 / 1e6:F0} Mb)、使うのは {l_結果.Count:N0} 本 ({l_使う塩基数 / 1e6:F0} Mb)"));
-            if (p_長さの下限 == C_長さの下限 && l_候補.Count < l_総数 / 5)
-            {
-                var l_文 = FormattableString.Invariant($"[Warning] 長さか品質で除いたリードが多い。アンプリコン (ARTIC など) のリードなら {Consts.引数キー.プライマー} か {Consts.引数キー.アンプリコン} {Consts.アダプター切り名.常に} を指定する");
-                Logger.V_出力_そのまま(l_文);
-                Logger.V_出力_画面だけ(l_文);
-            }
-
-            return l_結果;
+        /// <summary>
+        /// 組み立てに使う長いリードと、短い分節を組むための短いリードを、分けて返す
+        /// </summary>
+        /// <param name="p_パス">FASTQ (gzip 可) のパス</param>
+        /// <returns>長いリードと短いリード (どちらもファイルの並び順) と、それぞれの使った塩基の割合</returns>
+        public static (List<byte[]> A_長い, double A_長い割合, List<byte[]> A_短い, double A_短い割合) Get_長短のリード群(string p_パス)
+        {
+            var (l_総数, l_群) = Get_長さの帯ごとの群(p_パス, [(C_長さの下限, int.MaxValue, C_塩基数の予算), (C_短いリードの長さの下限, C_長さの下限 - 1, C_短いリードの塩基数の予算)]);
+            V_出力_警告(l_総数, l_群[0].A_候補の数, C_長さの下限);
+            return (l_群[0].A_リード群, l_群[0].A_使った割合, l_群[1].A_リード群, l_群[1].A_使った割合);
         }
 
         /// <summary>
@@ -194,6 +173,85 @@ namespace Tsugiki.Cores.LongRead
         #endregion
 
         #region 内部メソッド
+
+        /// <summary>
+        /// 長さの帯ごとに、平均品質の足りるリードを予算まで選んで読む
+        /// </summary>
+        /// <param name="p_パス">FASTQ のパス</param>
+        /// <param name="p_帯群">長さの下限と上限 (上限を含む)、読み込む塩基数の予算 (帯は重ならない)</param>
+        /// <returns>リードの総数と、帯ごとの選んだリード・条件に合うリードの数・使った塩基の割合</returns>
+        private static (int A_総数, (List<byte[]> A_リード群, int A_候補の数, double A_使った割合)[] A_群) Get_長さの帯ごとの群(string p_パス, (int A_下限, int A_上限, long A_予算)[] p_帯群)
+        {
+            var l_候補群 = p_帯群.Select(static _ => new List<(int A_番号, int A_長さ)>()).ToArray();
+            var l_総数 = 0;
+            foreach (var (_, l_配列, l_品質) in Get_レコード群(p_パス))
+            {
+                var l_帯 = Array.FindIndex(p_帯群, x => l_配列.Length >= x.A_下限 && l_配列.Length <= x.A_上限);
+                if (l_帯 >= 0 && Get_平均品質(l_品質) >= C_平均品質の下限)
+                {
+                    l_候補群[l_帯].Add((l_総数, l_配列.Length));
+                }
+
+                l_総数++;
+            }
+
+            const int C_使わない = -1;
+            var l_使う帯 = new int[l_総数];
+            Array.Fill(l_使う帯, C_使わない);
+            var l_使う塩基数 = new long[p_帯群.Length];
+            for (var l_帯 = 0; l_帯 < p_帯群.Length; l_帯++)
+            {
+                foreach (var (l_番号, l_長さ) in l_候補群[l_帯].OrderBy(static x => Get_擬似乱数(x.A_番号)))
+                {
+                    if (l_使う塩基数[l_帯] >= p_帯群[l_帯].A_予算)
+                    {
+                        break;
+                    }
+
+                    l_使う帯[l_番号] = l_帯;
+                    l_使う塩基数[l_帯] += l_長さ;
+                }
+            }
+
+            var l_リード群 = p_帯群.Select(static _ => new List<byte[]>()).ToArray();
+            var l_位置 = 0;
+            foreach (var (_, l_配列, _) in Get_レコード群(p_パス))
+            {
+                if (l_使う帯[l_位置++] is >= 0 and var l_帯)
+                {
+                    l_リード群[l_帯].Add(LongSequence.Get_符号列(Get_アダプターを除いた配列(l_配列)));
+                }
+            }
+
+            var l_群 = new (List<byte[]> A_リード群, int A_候補の数, double A_使った割合)[p_帯群.Length];
+            for (var l_帯 = 0; l_帯 < p_帯群.Length; l_帯++)
+            {
+                var l_総塩基数 = l_候補群[l_帯].Sum(static x => (long)x.A_長さ);
+                l_群[l_帯] = (l_リード群[l_帯], l_候補群[l_帯].Count, l_総塩基数 == 0 ? 1D : (double)l_使う塩基数[l_帯] / l_総塩基数);
+                var l_長さの範囲 = p_帯群[l_帯].A_上限 == int.MaxValue ? FormattableString.Invariant($"{p_帯群[l_帯].A_下限} bp 以上") : FormattableString.Invariant($"{p_帯群[l_帯].A_下限}〜{p_帯群[l_帯].A_上限} bp");
+                Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] 長いリード {l_総数:N0} 本のうち、長さ {l_長さの範囲}・平均品質 {C_平均品質の下限} 以上は {l_候補群[l_帯].Count:N0} 本 ({l_総塩基数 / 1e6:F0} Mb)、使うのは {l_リード群[l_帯].Count:N0} 本 ({l_使う塩基数[l_帯] / 1e6:F0} Mb)"));
+            }
+
+            return (l_総数, l_群);
+        }
+
+        /// <summary>
+        /// 除いたリードが多ければ、アンプリコンの指定を勧める
+        /// </summary>
+        /// <param name="p_総数">リードの総数</param>
+        /// <param name="p_候補の数">条件に合うリードの数</param>
+        /// <param name="p_長さの下限">使うリードの長さの下限</param>
+        private static void V_出力_警告(int p_総数, int p_候補の数, int p_長さの下限)
+        {
+            if (p_長さの下限 != C_長さの下限 || p_候補の数 >= p_総数 / 5)
+            {
+                return;
+            }
+
+            var l_文 = FormattableString.Invariant($"[Warning] 長さか品質で除いたリードが多い。アンプリコン (ARTIC など) のリードなら {Consts.引数キー.プライマー} か {Consts.引数キー.アンプリコン} {Consts.アダプター切り名.常に} を指定する");
+            Logger.V_出力_そのまま(l_文);
+            Logger.V_出力_画面だけ(l_文);
+        }
 
         /// <summary>
         /// FASTQ の全レコードを順に返す

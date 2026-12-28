@@ -1,4 +1,5 @@
-﻿using Tsugiki.Commons;
+﻿using System.Globalization;
+using Tsugiki.Commons;
 using Tsugiki.Cores.Pipeline;
 using Tsugiki.Cores.UnitigBuilding;
 using Tsugiki.IO;
@@ -118,6 +119,11 @@ namespace Tsugiki.Cores.LongRead
         private const double C_同点の割合 = 0.4D;
 
         /// <summary>
+        /// リードを切り分けて組み直すために、組むのを途中でやめる継ぎ目の数
+        /// </summary>
+        private const int C_継ぎ目の数の上限 = 30;
+
+        /// <summary>
         /// 前に書いた少数側と同じとみなす、書いた違いに含まれる違いの割合
         /// </summary>
         private const double C_書いた違いの割合 = 0.8D;
@@ -165,7 +171,22 @@ namespace Tsugiki.Cores.LongRead
         /// <returns>形と相対深さを決めた配列</returns>
         public static List<形を決めた配列> Get_配列群(LongReadSet p_集まり)
         {
-            var l_結果 = Get_組み上げた配列群(p_集まり);
+            return Get_配列群(p_集まり, Get_組み上げた配列群(p_集まり));
+        }
+
+        #endregion
+
+        #region 内部メソッド
+
+        /// <summary>
+        /// 近い株が混ざっていれば分けて、少数側の配列を後ろに足す
+        /// </summary>
+        /// <param name="p_集まり">リード</param>
+        /// <param name="p_組み上げた">すべてのリードで組み上げた配列</param>
+        /// <returns>形と相対深さを決めた配列</returns>
+        private static List<形を決めた配列> Get_配列群(LongReadSet p_集まり, List<形を決めた配列> p_組み上げた)
+        {
+            var l_結果 = p_組み上げた;
             var l_使う集まり = p_集まり;
             var l_番号群 = Enumerable.Range(0, p_集まり.A_リード群.Count).ToArray();
             List<int[]> l_外した群 = [];
@@ -251,10 +272,6 @@ namespace Tsugiki.Cores.LongRead
             return l_足した配列群;
         }
 
-        #endregion
-
-        #region 内部メソッド
-
         /// <summary>
         /// 長いリードを読み込んで組み立てる
         /// </summary>
@@ -263,13 +280,37 @@ namespace Tsugiki.Cores.LongRead
         private static List<形を決めた配列> Get_読み込んで組んだ配列群(Parameters p_引数)
         {
             LongReadSet l_集まり;
+            List<byte[]> l_短いリード群;
+            double l_長い割合;
+            double l_短い割合;
             using (new StageTimer("long read load"))
             {
-                var l_リード群 = ConcatemerFilter.Get_連なりを除いたリード群(LongReadLoader.Get_リード群(p_引数.A_長リードのパス), LongReadLoader.C_長さの下限, p_引数.A_スレッド数);
-                l_集まり = new LongReadSet(l_リード群, p_引数.A_スレッド数);
+                (var l_リード群, l_長い割合, l_短いリード群, l_短い割合) = LongReadLoader.Get_長短のリード群(p_引数.A_長リードのパス);
+                l_集まり = new LongReadSet(ConcatemerFilter.Get_連なりを除いたリード群(l_リード群, LongReadLoader.C_長さの下限, p_引数.A_スレッド数), p_引数.A_スレッド数);
+                l_短いリード群 = ConcatemerFilter.Get_連なりを除いたリード群(l_短いリード群, LongReadLoader.C_短いリードの長さの下限, p_引数.A_スレッド数);
             }
 
-            return Get_配列群(l_集まり);
+            List<byte[]> l_継ぎ目群 = [];
+            var l_組み上げた = Get_組み上げた配列群(l_集まり, C_配列の長さの下限, l_継ぎ目群);
+            if (ChimericReadSplitter.Get_共通のkmer群(l_継ぎ目群) is { Count: > 0 } l_共通)
+            {
+                // 端どうしがくっついたリードが多いので、切り分けてから組み直す。下限より短くなった分は短い分節を組む側へ回す
+                List<byte[]> l_切り分けた = [.. l_集まり.A_リード群.Concat(l_短いリード群).AsParallel().AsOrdered().WithDegreeOfParallelism(p_引数.A_スレッド数)
+                    .SelectMany(x => ChimericReadSplitter.Get_切り分けたリード(x, l_共通)).Where(static x => x.Length >= LongReadLoader.C_短いリードの長さの下限)];
+                var l_前の本数 = l_集まり.A_リード群.Count + l_短いリード群.Count;
+                l_集まり = new LongReadSet([.. l_切り分けた.Where(static x => x.Length >= LongReadLoader.C_長さの下限)], p_引数.A_スレッド数) { A_Is継ぎ目で切る = true };
+                l_短いリード群 = [.. l_切り分けた.Where(static x => x.Length < LongReadLoader.C_長さの下限)];
+                l_組み上げた = null;
+                var l_文 = FormattableString.Invariant($"[Warning] 別々の分子が端どうしでくっついたリードが多い。継ぎ目 {l_継ぎ目群.Count:N0} か所に共通の配列でリードを切り分けて組み直す ({l_前の本数:N0} → {l_切り分けた.Count:N0} 本)");
+                Logger.V_出力_そのまま(l_文);
+                Logger.V_出力_画面だけ(l_文);
+            }
+
+            var l_配列群 = Get_配列群(l_集まり, l_組み上げた ?? Get_組み上げた配列群(l_集まり));
+            using (new StageTimer("short segments"))
+            {
+                return [.. l_配列群, .. ShortSegmentAssembler.Get_足す配列群(l_配列群, l_集まり, l_長い割合, l_短いリード群, l_短い割合, p_引数.A_スレッド数)];
+            }
         }
 
         /// <summary>
@@ -293,8 +334,21 @@ namespace Tsugiki.Cores.LongRead
         /// リードから配列を組み上げる
         /// </summary>
         /// <param name="p_集まり">リード</param>
+        /// <param name="p_長さの下限">作る配列の長さの下限</param>
         /// <returns>形と相対深さを決めた配列</returns>
-        private static List<形を決めた配列> Get_組み上げた配列群(LongReadSet p_集まり)
+        internal static List<形を決めた配列> Get_組み上げた配列群(LongReadSet p_集まり, int p_長さの下限 = C_配列の長さの下限)
+        {
+            return Get_組み上げた配列群(p_集まり, p_長さの下限, null) ?? [];
+        }
+
+        /// <summary>
+        /// リードから配列を組み上げる。別々の分子の継ぎ目が多ければ、途中でやめる
+        /// </summary>
+        /// <param name="p_集まり">リード</param>
+        /// <param name="p_長さの下限">作る配列の長さの下限</param>
+        /// <param name="p_継ぎ目群">見つけた継ぎ目の前後の配列を足す先 (null なら集めず、途中でもやめない)</param>
+        /// <returns>形と相対深さを決めた配列、途中でやめたら null</returns>
+        private static List<形を決めた配列>? Get_組み上げた配列群(LongReadSet p_集まり, int p_長さの下限, List<byte[]>? p_継ぎ目群)
         {
             var l_extender = new ContigExtender(p_集まり);
             var l_説明済み = new bool[p_集まり.A_リード群.Count];
@@ -307,7 +361,7 @@ namespace Tsugiki.Cores.LongRead
                 }
 
                 l_説明済み[l_種の番号] = true;
-                if (Get_支持される区間(p_集まり, l_種の番号) is not { } l_種)
+                if (Get_支持される区間(p_集まり, l_種の番号, p_長さの下限) is not { } l_種)
                 {
                     continue;
                 }
@@ -325,9 +379,15 @@ namespace Tsugiki.Cores.LongRead
                     (l_延ばした, l_Is環) = l_extender.Get_延ばした配列(l_種, x => Is既出(x, l_結果));
                 }
 
-                foreach (var (l_断片, l_Is断片は環) in Get_通して読める断片(p_集まり, l_延ばした, l_Is環))
+                var l_断片群 = Get_切り分けた断片(p_集まり, l_延ばした, l_Is環, p_長さの下限, p_継ぎ目群);
+                if (p_継ぎ目群?.Count >= C_継ぎ目の数の上限)
                 {
-                    if (l_断片.Length < C_配列の長さの下限 || Is既出(l_断片, l_結果))
+                    return null;
+                }
+
+                foreach (var (l_断片, l_Is断片は環) in l_断片群)
+                {
+                    if (l_断片.Length < p_長さの下限 || Is既出(l_断片, l_結果))
                     {
                         V_説明済みにする(p_集まり, l_断片, l_Is断片は環, l_説明済み);
                         continue;
@@ -343,7 +403,7 @@ namespace Tsugiki.Cores.LongRead
                     {
                         Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] 端で逆向きに折り返した {l_磨いた.Length - l_除いた.Length:N0} bp を除いた ({l_磨いた.Length:N0} → {l_除いた.Length:N0} bp)"));
                         l_磨いた = l_除いた;
-                        if (l_磨いた.Length < C_配列の長さの下限)
+                        if (l_磨いた.Length < p_長さの下限)
                         {
                             V_説明済みにする(p_集まり, l_磨いた, false, l_説明済み);
                             continue;
@@ -687,8 +747,9 @@ namespace Tsugiki.Cores.LongRead
         /// </summary>
         /// <param name="p_集まり">リード</param>
         /// <param name="p_番号">種のリードの番号</param>
+        /// <param name="p_長さの下限">返す区間の長さの下限</param>
         /// <returns>区間の配列、短すぎれば null</returns>
-        private static byte[]? Get_支持される区間(LongReadSet p_集まり, int p_番号)
+        private static byte[]? Get_支持される区間(LongReadSet p_集まり, int p_番号, int p_長さの下限)
         {
             const int C_内側 = 100;
             var l_種 = p_集まり.A_リード群[p_番号];
@@ -728,7 +789,7 @@ namespace Tsugiki.Cores.LongRead
                 }
             }
 
-            if (l_最長の長さ + (2 * C_内側) < C_配列の長さの下限)
+            if (l_最長の長さ + (2 * C_内側) < p_長さの下限)
             {
                 return null;
             }
@@ -795,15 +856,45 @@ namespace Tsugiki.Cores.LongRead
         }
 
         /// <summary>
+        /// 別々の分子がくっついた継ぎ目で切ってから、通して読んだリードのない所で切る
+        /// </summary>
+        /// <param name="p_集まり">リード</param>
+        /// <param name="p_配列">延ばした配列</param>
+        /// <param name="p_Is環">環か</param>
+        /// <param name="p_長さの下限">切る対象にする配列の長さの下限</param>
+        /// <param name="p_継ぎ目群">見つけた継ぎ目の前後の配列を足す先</param>
+        /// <returns>断片と、環か</returns>
+        private static List<(byte[] A_配列, bool A_Is環)> Get_切り分けた断片(LongReadSet p_集まり, byte[] p_配列, bool p_Is環, int p_長さの下限, List<byte[]>? p_継ぎ目群)
+        {
+            if (p_配列.Length < p_長さの下限)
+            {
+                return Get_通して読める断片(p_集まり, p_配列, p_Is環, p_長さの下限);
+            }
+
+            // 1 か所だけでは、末端の繰り返しの向きが違う分子が混ざる所などと区別しにくい。
+            // 通して読んだリードがほとんどない所のほかは、多くの継ぎ目に共通の配列が付いていると分かった後の組み直しでだけ切る
+            var (l_断片群, l_継ぎ目群) = ChimericJunctionCutter.Get_切った断片群(p_集まり, p_配列, p_Is環, !p_集まり.A_Is継ぎ目で切る);
+            p_継ぎ目群?.AddRange(l_継ぎ目群);
+            if (l_断片群 is null)
+            {
+                return Get_通して読める断片(p_集まり, p_配列, p_Is環, p_長さの下限);
+            }
+
+            Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] 別々の分子がくっついたとみられる継ぎ目で切った ({p_配列.Length:N0} → {string.Join("、", l_断片群.Select(static x => x.Length.ToString("N0", CultureInfo.InvariantCulture)))} bp)"));
+            return [.. l_断片群.SelectMany(x => Get_通して読める断片(p_集まり, x, false, p_長さの下限))];
+        }
+
+        /// <summary>
         /// 通して読んだリードのない所で切る
         /// </summary>
         /// <param name="p_集まり">リード</param>
         /// <param name="p_配列">延ばした配列</param>
         /// <param name="p_Is環">環か</param>
+        /// <param name="p_長さの下限">切る対象にする配列の長さの下限</param>
         /// <returns>断片と、環か</returns>
-        private static List<(byte[] A_配列, bool A_Is環)> Get_通して読める断片(LongReadSet p_集まり, byte[] p_配列, bool p_Is環)
+        private static List<(byte[] A_配列, bool A_Is環)> Get_通して読める断片(LongReadSet p_集まり, byte[] p_配列, bool p_Is環, int p_長さの下限)
         {
-            if (p_配列.Length < C_配列の長さの下限)
+            if (p_配列.Length < p_長さの下限)
             {
                 return [(p_配列, p_Is環)];
             }
@@ -851,7 +942,7 @@ namespace Tsugiki.Cores.LongRead
                 }
 
                 var l_中 = l_切れ目[0];
-                return Get_通して読める断片(p_集まり, [.. p_配列.AsSpan(l_中), .. p_配列.AsSpan(0, l_中)], false);
+                return Get_通して読める断片(p_集まり, [.. p_配列.AsSpan(l_中), .. p_配列.AsSpan(0, l_中)], false, p_長さの下限);
             }
 
             List<(byte[] A_配列, bool A_Is環)> l_結果 = [];
@@ -944,7 +1035,7 @@ namespace Tsugiki.Cores.LongRead
         /// <param name="p_配列">配列</param>
         /// <param name="p_Is環">環か</param>
         /// <param name="p_説明済み">説明済みの印</param>
-        private static void V_説明済みにする(LongReadSet p_集まり, byte[] p_配列, bool p_Is環, bool[] p_説明済み)
+        internal static void V_説明済みにする(LongReadSet p_集まり, byte[] p_配列, bool p_Is環, bool[] p_説明済み)
         {
             var l_当たり群 = p_集まり.Get_当たり群(Get_当てる対象(p_配列, p_Is環));
             for (var l_番 = 0; l_番 < l_当たり群.Length; l_番++)

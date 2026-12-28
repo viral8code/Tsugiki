@@ -18,7 +18,7 @@ namespace Tsugiki.Cores.LongRead
         /// <summary>
         /// 繰り返しを数える k-mer の長さ
         /// </summary>
-        private const int C_k長 = 13;
+        internal const int C_k長 = 13;
 
         /// <summary>
         /// 繰り返しとみなす、リードの中での出現回数の下限
@@ -103,7 +103,7 @@ namespace Tsugiki.Cores.LongRead
         /// </summary>
         /// <param name="p_リード">符号の列</param>
         /// <returns>k-mer の値</returns>
-        private static uint[] Get_kmer群(ReadOnlySpan<byte> p_リード)
+        internal static uint[] Get_kmer群(ReadOnlySpan<byte> p_リード)
         {
             const uint C_マスク = (1U << (2 * C_k長)) - 1U;
             var l_値群 = new uint[Math.Max(0, p_リード.Length - C_k長 + 1)];

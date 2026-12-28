@@ -65,6 +65,11 @@
         /// </summary>
         public int[] A_深さ群 { get; }
 
+        /// <summary>
+        /// 端どうしがくっついたリードが多いと分かっていて、組んだ配列も継ぎ目で切るか
+        /// </summary>
+        public bool A_Is継ぎ目で切る { get; init; }
+
         #endregion
 
         #region コンストラクタ
@@ -132,7 +137,7 @@
         /// <returns>番号の順に並べた集まり</returns>
         public LongReadSet Get_一部(IReadOnlyList<int> p_番号群)
         {
-            return new LongReadSet([.. p_番号群.Select(x => this.A_リード群[x])], this._並列.MaxDegreeOfParallelism);
+            return new LongReadSet([.. p_番号群.Select(x => this.A_リード群[x])], this._並列.MaxDegreeOfParallelism) { A_Is継ぎ目で切る = this.A_Is継ぎ目で切る };
         }
 
         /// <summary>
