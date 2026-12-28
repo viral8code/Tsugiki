@@ -173,6 +173,16 @@ namespace Tsugiki.Cores.UnitigBuilding
             public int A_端の間 => (this.A_間?.Length ?? 0) - this.A_距離1 - this.A_距離2 - (2 * C_錨の長さ);
 
             /// <summary>
+            /// 最も多くのリードが使った錨の組での、錨から錨までの長さごとのリードの数 (多い順に 5 つまで。ログ用)
+            /// </summary>
+            /// <returns>長さ:数 の並び</returns>
+            public string Get_長さの内訳()
+            {
+                var l_錨の組 = this.A_組.A_間.GroupBy(static x => (x.Key.A_距離1, x.Key.A_距離2)).OrderByDescending(static x => x.Sum(static y => y.Value)).ThenBy(static x => x.Key).First();
+                return string.Join(' ', l_錨の組.GroupBy(static x => x.Key.A_配列.Length).Select(static x => (A_長さ: x.Key, A_数: x.Sum(static y => y.Value))).OrderByDescending(static x => x.A_数).ThenBy(static x => x.A_長さ).Take(5).Select(static x => $"{x.A_長さ}:{x.A_数}"));
+            }
+
+            /// <summary>
             /// 相手の錨の終わりまで届くのに要る、端を越えた長さ
             /// </summary>
             /// <param name="p_端">端の番号</param>
@@ -716,7 +726,7 @@ namespace Tsugiki.Cores.UnitigBuilding
                         : null);
                 if (l_見送る理由 is not null || l_候補.A_間 is not { } l_間)
                 {
-                    Logger.V_出力_そのまま(FormattableString.Invariant($"[Debug] 切れ目をまたぐリード {l_数} 本があるが繋がない ({l_見送る理由}): 端 {l_端1} と {l_端2}"));
+                    Logger.V_出力_そのまま(FormattableString.Invariant($"[Debug] 切れ目をまたぐリード {l_数} 本があるが繋がない ({l_見送る理由}): 端 {l_端1} と {l_端2} (長さ {p_端群[l_端1].Length} と {p_端群[l_端2].Length}, 着かない {Get_着かない数(p_着かない[l_端1], l_元の候補.Get_必要な長さ(l_端1))} と {Get_着かない数(p_着かない[l_端2], l_元の候補.Get_必要な長さ(l_端2))}, 間の長さごとの数 {l_候補.Get_長さの内訳()})"));
                     continue;
                 }
 
