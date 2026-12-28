@@ -359,6 +359,84 @@ namespace Tsugiki.Cores.UnitigBuilding
         }
 
         /// <summary>
+        /// 浅くて本物の違いとも読み誤りとも決められないバブルを、相のブロックと同じ決まりで通し、少数側を別の配列として残す記録を足す
+        /// </summary>
+        /// <remarks>
+        /// 入口と出口が 1 つずつなので、どちらの枝を通しても別の場所は繋がない。
+        /// リードで切れ目を繋いだ後に扱う。先に通すと、リードで繋ぐ所の塩基が少数派から多数派に変わり、少数派の配列がどこにも残らなくなる (ChinNPV を 25 倍に間引いたデータで起きた)。
+        /// 前後のどれかが、リードで切れ目を繋ぐときと同じ長さ以上のものに限る (宿主などの短い断片どうしを延ばさないため)。
+        /// リードで繋いだ所は k-mer のグラフに戻せないので、組み上げた配列の上で繋ぐ。決まりから外れたバブルは、記録せず切ったまま残す。
+        /// </remarks>
+        /// <param name="p_unitig群">リードで切れ目を繋いだ後の unitig 群 (通したら変わる)</param>
+        /// <param name="p_k長">k 長</param>
+        /// <param name="p_深さ計">深さを測るもの</param>
+        /// <param name="p_変異群">泡の記録</param>
+        /// <param name="p_ライブラリ群">間引く前のリードのライブラリ</param>
+        /// <returns>泡の記録 (通したものを足す)</returns>
+        public static List<変異の泡> Get_浅い泡を通した変異(ref List<string> p_unitig群, int p_k長, OriginalDepthMeter p_深さ計, List<変異の泡> p_変異群, IReadOnlyList<(string A_順リード, string A_逆リード)> p_ライブラリ群)
+        {
+            if (p_ライブラリ群.Count == 0 || p_k長 < C_窓の長さ)
+            {
+                return p_変異群;
+            }
+
+            var l_泡群 = Get_泡群(Get_根拠の薄い泡(p_unitig群, p_k長, p_深さ計, p_変異群), TipClipper.Get_始まりの表(p_unitig群, p_k長), p_k長);
+            if (l_泡群.Count == 0)
+            {
+                return p_変異群;
+            }
+
+            var l_鎖群 = Get_泡の鎖(l_泡群);
+            var l_ブロック群 = Get_ブロック群(l_泡群, l_鎖群, Get_数え(Get_窓の表(l_泡群, l_鎖群, p_unitig群), l_泡群.Count, l_鎖群, [], p_ライブラリ群));
+            var l_ブロック番号 = p_変異群.Select(static x => x.A_相のブロック).DefaultIfEmpty(0).Max() ?? 0;
+            List<変異の泡> l_記録群 = [];
+            HashSet<string> l_使った配列 = new(StringComparer.Ordinal);
+            var l_今の配列 = p_unitig群.GroupBy(UnitigBuilder.Get_正規向き, StringComparer.Ordinal).Where(static x => x.Count() == 1).ToDictionary(static x => x.Key, static x => x.First(), StringComparer.Ordinal);
+            // 通して長くなった配列の隣は通せるようになるので、変わらなくなるまで見直す
+            var l_待ち = l_ブロック群.ToList();
+            for (var l_番 = 0; l_番 < l_待ち.Count;)
+            {
+                var l_ブロック = l_待ち[l_番];
+                List<string> l_枝群 = [.. l_ブロック.A_要素群.SelectMany(static x => new[] { UnitigBuilder.Get_正規向き(x.Get_枝(0)), UnitigBuilder.Get_正規向き(x.Get_枝(1)), })];
+                List<string> l_前後 = [.. l_ブロック.A_要素群.SelectMany(static x => new[] { UnitigBuilder.Get_正規向き(x.A_泡.A_入口), UnitigBuilder.Get_正規向き(x.A_泡.A_出口), })];
+                if (l_枝群.Any(l_使った配列.Contains) || l_枝群.Concat(l_前後).Any(x => !l_今の配列.ContainsKey(x)))
+                {
+                    l_待ち.RemoveAt(l_番);
+                    continue;
+                }
+
+                if (l_前後.Max(x => l_今の配列[x].Length) < SpanningReadJoiner.C_長さの倍数 * p_k長)
+                {
+                    l_番++;
+                    continue;
+                }
+
+                l_待ち.RemoveAt(l_番);
+                l_番 = 0;
+                l_ブロック番号++;
+                l_使った配列.UnionWith(l_枝群);
+                foreach (var l_要素 in l_ブロック.A_要素群)
+                {
+                    var l_道 = l_要素.A_泡.Get_枝(l_要素.A_株の枝[l_ブロック.A_通す株]);
+                    V_繋ぐ(l_今の配列, l_要素.A_泡.A_入口, l_道, l_要素.A_泡.A_出口, p_k長);
+                }
+
+                var l_種類 = l_ブロック.A_要素群.Count == 1 ? l_ブロック.A_要素群[0].A_泡.A_記録.A_種類 : 泡の種類.その他;
+                var l_記録 = new 変異の泡(Get_ブロックの道(l_ブロック, l_ブロック.A_通す株, p_k長), Get_ブロックの道(l_ブロック, 1 - l_ブロック.A_通す株, p_k長), l_種類, l_ブロック.A_通す数, l_ブロック.A_残す数, A_Is通した: true) { A_相のブロック = l_ブロック番号, A_Is同点 = l_ブロック.A_Is同点, A_Is根拠が薄い = true };
+                l_記録群.Add(l_記録);
+                Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] 相のブロック {l_ブロック番号}: 浅いバブル {l_ブロック.A_要素群.Count} 個を 1 本に通した (長さ {l_記録.A_多数側の道.Length}, 通した株 {l_ブロック.A_通す数:F0}, 残した株 {l_ブロック.A_残す数:F0}, 割合 {l_記録.A_割合:F3}{(l_ブロック.A_Is同点 ? ", 同点" : string.Empty)})"));
+            }
+
+            if (l_記録群.Count == 0)
+            {
+                return p_変異群;
+            }
+
+            p_unitig群 = [.. p_unitig群.Where(x => !l_使った配列.Contains(UnitigBuilder.Get_正規向き(x))).Select(x => l_今の配列.TryGetValue(UnitigBuilder.Get_正規向き(x), out var l_配列) ? l_配列 : x).DistinctBy(static x => x, ReferenceEqualityComparer.Instance).Order(StringComparer.Ordinal)];
+            return [.. p_変異群, .. l_記録群];
+        }
+
+        /// <summary>
         /// 断片の数えから、隣り合う 2 つの泡が 2 つの株にきれいに分かれているかを決める
         /// </summary>
         /// <param name="p_形ごとの数">[前の泡の枝, 次の泡の枝] ごとの断片の数</param>
@@ -658,6 +736,43 @@ namespace Tsugiki.Cores.UnitigBuilding
             {
                 Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] 浅い行き止まりの枝とバブルの浅い側を {l_刈った数} 本刈った (隣の道の {C_浅い枝の比:P0} 以下の深さ)"));
             }
+        }
+
+        /// <summary>
+        /// 浅い側の深さが足りないために、本物の違いとも読み誤りとも決められなかったバブルを集める
+        /// </summary>
+        /// <param name="p_unitig群">unitig 群</param>
+        /// <param name="p_k長">k 長</param>
+        /// <param name="p_深さ計">深さを測るもの</param>
+        /// <param name="p_変異群">本物の違いとみた泡 (これは除く)</param>
+        /// <returns>根拠の薄いバブル</returns>
+        private static List<変異の泡> Get_根拠の薄い泡(List<string> p_unitig群, int p_k長, OriginalDepthMeter p_深さ計, List<変異の泡> p_変異群)
+        {
+            HashSet<string> l_変異の枝 = new(p_変異群.SelectMany(static x => new[] { UnitigBuilder.Get_正規向き(x.A_多数側の道), UnitigBuilder.Get_正規向き(x.A_少数側の道), }), StringComparer.Ordinal);
+            var l_候補 = BubblePopper.Get_泡の候補(p_unitig群, p_k長)
+                .Where(x => !l_変異の枝.Contains(UnitigBuilder.Get_正規向き(x.A_道1)) && !l_変異の枝.Contains(UnitigBuilder.Get_正規向き(x.A_道2)))
+                .ToList();
+            if (l_候補.Count == 0)
+            {
+                return [];
+            }
+
+            var l_深さ群 = p_深さ計.Get_深さ群([.. l_候補.SelectMany(static x => new[] { x.A_道1, x.A_道2, })]);
+            List<変異の泡> l_結果 = [];
+            for (var l_番 = 0; l_番 < l_候補.Count; l_番++)
+            {
+                var (l_道1, l_道2, l_種類) = l_候補[l_番];
+                var (l_深さ1, l_深さ2) = (l_深さ群[2 * l_番], l_深さ群[(2 * l_番) + 1]);
+                if (Math.Min(l_深さ1.A_合計, l_深さ2.A_合計) >= BubblePopper.C_変異の最小深さ || BubblePopper.Get_判定(l_道1, l_道2, l_種類, l_深さ1, l_深さ2) != 泡の判定.不明)
+                {
+                    continue;
+                }
+
+                var (l_深い道, l_浅い道, l_深い, l_浅い) = l_深さ1.A_合計 >= l_深さ2.A_合計 ? (l_道1, l_道2, l_深さ1, l_深さ2) : (l_道2, l_道1, l_深さ2, l_深さ1);
+                l_結果.Add(new 変異の泡(l_深い道, l_浅い道, l_種類, l_深い.A_合計, l_浅い.A_合計, A_Is通した: false) { A_Is根拠が薄い = true });
+            }
+
+            return l_結果;
         }
 
         /// <summary>

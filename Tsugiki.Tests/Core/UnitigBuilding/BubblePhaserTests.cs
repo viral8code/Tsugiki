@@ -190,6 +190,68 @@ namespace Tsugiki.Tests.Core.UnitigBuilding
         }
 
         /// <summary>
+        /// 浅くて本物の違いか決められないバブルも、少数側を別に残して通し、根拠が薄い印を付ける (深ければ付けない)
+        /// </summary>
+        /// <param name="p_間隔A">株 A のリードを取る間隔 (塩基)。深さは 120 / 間隔</param>
+        /// <param name="p_間隔B">株 B のリードを取る間隔 (塩基)</param>
+        /// <param name="p_Is薄い">根拠が薄い印が付くか</param>
+        [Theory]
+        [InlineData(6, 15, true)]
+        [InlineData(3, 6, false)]
+        public void 浅いバブルは印を付けて通す(int p_間隔A, int p_間隔B, bool p_Is薄い)
+        {
+            var (l_ゲノム, l_株B, l_本体, l_変異群) = this.Get_間隔で組んだ結果(p_間隔A, p_間隔B, p_Is多数側を通す: true);
+            Assert.Equal(UnitigBuilder.Get_正規向き(l_ゲノム), UnitigBuilder.Get_正規向き(Assert.Single(l_本体)));
+            var l_変異 = Assert.Single(l_変異群);
+            Assert.True(l_変異.A_Is通した);
+            Assert.Equal(p_Is薄い, l_変異.A_Is根拠が薄い);
+            Assert.True(l_株B.Contains(l_変異.A_少数側の道, StringComparison.Ordinal) || Util.V_逆相補(l_株B).Contains(l_変異.A_少数側の道, StringComparison.Ordinal));
+        }
+
+        /// <summary>
+        /// 浅いバブルでも、切る書き方のときと、断片の和が足りないときは通さず、記録もしない
+        /// </summary>
+        /// <param name="p_間隔A">株 A のリードを取る間隔 (塩基)</param>
+        /// <param name="p_間隔B">株 B のリードを取る間隔 (塩基)</param>
+        /// <param name="p_Is多数側を通す">多数側を通す書き方か</param>
+        [Theory]
+        [InlineData(6, 15, false)]
+        [InlineData(24, 40, true)]
+        public void 通せない浅いバブルは記録しない(int p_間隔A, int p_間隔B, bool p_Is多数側を通す)
+        {
+            var (_, _, l_本体, l_変異群) = this.Get_間隔で組んだ結果(p_間隔A, p_間隔B, p_Is多数側を通す);
+            Assert.True(l_本体.Count > 1);
+            Assert.Empty(l_変異群);
+        }
+
+        /// <summary>
+        /// 前後の配列がどちらも短ければ、浅いバブルを通さない (宿主などの短い断片どうしを延ばさない)
+        /// </summary>
+        /// <param name="p_長さ">2 つの株の長さ (違いは真ん中の 1 か所)</param>
+        /// <param name="p_間隔A">株 A のリードを取る間隔 (塩基)</param>
+        /// <param name="p_間隔B">株 B のリードを取る間隔 (塩基)</param>
+        /// <param name="p_Is通す">通すか</param>
+        [Theory]
+        [InlineData(180, 3, 6, false)]
+        [InlineData(400, 6, 15, true)]
+        public void 短い断片どうしの浅いバブルは通さない(int p_長さ, int p_間隔A, int p_間隔B, bool p_Is通す)
+        {
+            var (_, _, l_本体, l_変異群) = this.Get_間隔で組んだ結果(p_間隔A, p_間隔B, p_Is多数側を通す: true, p_長さ);
+            Assert.Equal(p_Is通す, l_本体.Count == 1);
+            Assert.Equal(p_Is通す ? 1 : 0, l_変異群.Count);
+        }
+
+        /// <summary>
+        /// 根拠の薄い少数側は、見出しに印を書く
+        /// </summary>
+        [Fact]
+        public void 根拠が薄い印を見出しに書く()
+        {
+            var l_少数側 = new 形を決めた配列("ACGT", 配列の形.断片) { A_少数側 = new 少数側の印(1, 20, 0.35D, 泡の種類.置換, A_相のブロック: 3, A_Is根拠が薄い: true) };
+            Assert.EndsWith(" phase_block=3 variant_evidence=low", AssemblyApplication.Get_見出し(2, l_少数側), StringComparison.Ordinal);
+        }
+
+        /// <summary>
         /// 切る書き方では、リードを渡しても泡を通さない
         /// </summary>
         [Fact]
@@ -428,6 +490,41 @@ namespace Tsugiki.Tests.Core.UnitigBuilding
             }
 
             return (l_本体, l_変異群);
+        }
+
+        /// <summary>
+        /// 1 か所だけ違う 2 つの株から、決めた間隔で 1 本ずつ (向きは交互に) 取ったリードで組む
+        /// </summary>
+        /// <param name="p_間隔A">株 A のリードを取る間隔 (塩基)</param>
+        /// <param name="p_間隔B">株 B のリードを取る間隔 (塩基)</param>
+        /// <param name="p_Is多数側を通す">多数側を通す書き方か</param>
+        /// <param name="p_長さ">株の長さ</param>
+        /// <returns>株 A と株 B の配列、組んだ配列、泡の記録</returns>
+        private (string A_株A, string A_株B, List<string> A_本体, List<変異の泡> A_変異群) Get_間隔で組んだ結果(int p_間隔A, int p_間隔B, bool p_Is多数側を通す, int p_長さ = C_ゲノム長)
+        {
+            var l_株A = Get_乱数配列(p_長さ, 61);
+            var l_株B = Get_置換(l_株A, p_長さ / 2);
+            var l_行 = new List<string>();
+            foreach (var (l_配列, l_間隔) in new[] { (l_株A, p_間隔A), (l_株B, p_間隔B), })
+            {
+                for (var l_番 = 0; (l_番 * l_間隔) + C_リード長 <= l_配列.Length; l_番++)
+                {
+                    var l_リード = l_配列.Substring(l_番 * l_間隔, C_リード長);
+                    l_行.AddRange(["@r", l_番 % 2 == 0 ? l_リード : Util.V_逆相補(l_リード), "+", new string('I', C_リード長)]);
+                }
+            }
+
+            var l_パス = Path.Combine(this._作業ディレクトリ, Guid.NewGuid().ToString(C_GUID書式) + ".fastq");
+            File.WriteAllLines(l_パス, l_行);
+            using var l_索引 = this.Get_索引((l_株A, 20), (l_株B, 8));
+            var l_深さ計 = new OriginalDepthMeter(l_索引, [l_パス]);
+            var l_本体 = TipClipper.Get_先端を刈ったunitig群(l_索引, l_深さ計, p_Is多数側を通す, out _, out var l_変異群, out _, [(l_パス, string.Empty)]);
+            if (p_Is多数側を通す)
+            {
+                l_変異群 = BubblePhaser.Get_浅い泡を通した変異(ref l_本体, C_k長, l_深さ計, l_変異群, [(l_パス, string.Empty)]);
+            }
+
+            return (l_株A, l_株B, l_本体, l_変異群);
         }
 
         /// <summary>

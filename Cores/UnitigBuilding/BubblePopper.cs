@@ -106,7 +106,18 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <returns>泡の 2 本の道と違いの種類</returns>
         public static List<(string A_道1, string A_道2, 泡の種類 A_種類)> Get_泡の候補(IReadOnlyList<string> p_unitig群, TrustedKmerIndex p_索引)
         {
-            var l_k長 = p_索引.A_k長;
+            return Get_泡の候補(p_unitig群, p_索引.A_k長);
+        }
+
+        /// <summary>
+        /// 形と違いの種類が合う泡の候補を集める (深さはまだ見ない)
+        /// </summary>
+        /// <param name="p_unitig群">unitig 群</param>
+        /// <param name="p_k長">k 長</param>
+        /// <returns>泡の 2 本の道と違いの種類</returns>
+        public static List<(string A_道1, string A_道2, 泡の種類 A_種類)> Get_泡の候補(IReadOnlyList<string> p_unitig群, int p_k長)
+        {
+            var l_k長 = p_k長;
             var l_始まり = TipClipper.Get_始まりの表(p_unitig群, l_k長);
             Dictionary<string, (string A_道1, string A_道2, 泡の種類 A_種類)> l_泡群 = new(StringComparer.Ordinal);
             foreach (var l_unitig in p_unitig群)

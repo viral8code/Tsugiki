@@ -426,6 +426,12 @@ namespace Tsugiki.Cores.Pipeline
                     l_変異 = BubblePhaser.Get_広いもつれを通した変異(ref l_unitig群, p_引数.A_k長, l_深さ計, l_変異, p_引数.A_ライブラリ群, l_数えられない泡);
                 }
 
+                // 浅くて本物の違いか決められないバブルも、少数側を別に残して通す
+                using (new StageTimer("phase shallow bubbles"))
+                {
+                    l_変異 = BubblePhaser.Get_浅い泡を通した変異(ref l_unitig群, p_引数.A_k長, l_深さ計, l_変異, p_引数.A_ライブラリ群);
+                }
+
                 // 短い反復で道が分かれ、またぐリードもない所は、リード対で隣を決めて、ただ 1 つの道で繋ぐ
                 if (p_引数.A_Hasペア)
                 {
@@ -776,6 +782,11 @@ namespace Tsugiki.Cores.Pipeline
                 {
                     _ = l_見出し.Append(FormattableString.Invariant($" phase_block={l_ブロック}")).Append(l_少数側.A_Is同点 ? " phase_tie=true" : string.Empty);
                 }
+
+                if (l_少数側.A_Is根拠が薄い)
+                {
+                    _ = l_見出し.Append(" variant_evidence=low");
+                }
             }
 
             return l_見出し.ToString();
@@ -855,7 +866,7 @@ namespace Tsugiki.Cores.Pipeline
                     l_割合の合計[l_親番] += l_泡.A_割合;
                 }
 
-                l_少数側群.Add(new 形を決めた配列(l_少数側, 配列の形.断片) { A_少数側 = new 少数側の印(l_親 + 1, l_位置, l_泡.A_割合, l_泡.A_種類, l_泡.A_Is拾い直した, l_泡.A_相のブロック, l_泡.A_Is同点) });
+                l_少数側群.Add(new 形を決めた配列(l_少数側, 配列の形.断片) { A_少数側 = new 少数側の印(l_親 + 1, l_位置, l_泡.A_割合, l_泡.A_種類, l_泡.A_Is拾い直した, l_泡.A_相のブロック, l_泡.A_Is同点, l_泡.A_Is根拠が薄い) });
             }
 
             for (var l_番 = 0; l_番 < l_結果.Count; l_番++)

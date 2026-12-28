@@ -34,6 +34,11 @@
         /// </summary>
         public bool A_Is同点 { get; init; }
 
+        /// <summary>
+        /// 浅い側の深さが足りず、読み誤りか本物の違いか決められないバブルか
+        /// </summary>
+        public bool A_Is根拠が薄い { get; init; }
+
         #endregion
     }
 }
