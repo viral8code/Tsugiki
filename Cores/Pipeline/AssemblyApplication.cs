@@ -301,14 +301,7 @@ namespace Tsugiki.Cores.Pipeline
                 l_配列群 = l_残した配列群;
             }
 
-            var l_出力パス = Path.Combine(p_一時ディレクトリ, Consts.Unitigファイル名);
-            using (var l_書き込み = new FastaWriter(l_出力パス))
-            {
-                for (var l_番号 = 0; l_番号 < l_配列群.Count; l_番号++)
-                {
-                    l_書き込み.V_書き込み(Get_見出し(l_番号 + 1, l_配列群[l_番号]), l_配列群[l_番号].A_配列);
-                }
-            }
+            var l_出力パス = ContigFileWriter.Get_書き出したパス(l_配列群, p_一時ディレクトリ);
 
             using (new StageTimer("report"))
             {
@@ -699,7 +692,8 @@ namespace Tsugiki.Cores.Pipeline
                 配列の形.末端反復 => l_見出し.Append(FormattableString.Invariant($" topology=linear terminal_repeat={p_配列.A_末端反復長}")).Append(p_配列.A_Is深さで決めた ? " terminal_repeat_source=depth ends=approximate" : string.Empty),
                 配列の形.線状 => l_見出し.Append(" topology=linear"),
                 配列の形.保留 => l_見出し.Append(" topology=unresolved"),
-                _ => l_見出し,
+                // 少数派の配列は親の一部を言い直したものなので、形を言わない
+                _ => p_配列.A_少数側 is null ? l_見出し.Append(" topology=unknown") : l_見出し,
             };
             if (p_配列.A_混入 is { } l_混入)
             {

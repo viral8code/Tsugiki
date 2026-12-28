@@ -190,8 +190,8 @@ namespace Tsugiki.Tests.Core.UnitigBuilding
         public void 見出しに疑わしい位置を書く()
         {
             var l_配列 = new 形を決めた配列("ACGT", 配列の形.断片) { A_対で繋いだ数 = 3, A_少数側の数 = 1 };
-            Assert.Equal("1 length=4 paired=3 variants=1", AssemblyApplication.Get_見出し(1, l_配列));
-            Assert.Equal("1 length=4 paired=3 suspect_joins=120,3456 variants=1", AssemblyApplication.Get_見出し(1, l_配列 with { A_疑わしい繋ぎの位置群 = [120, 3_456,] }));
+            Assert.Equal("1 length=4 topology=unknown paired=3 variants=1", AssemblyApplication.Get_見出し(1, l_配列));
+            Assert.Equal("1 length=4 topology=unknown paired=3 suspect_joins=120,3456 variants=1", AssemblyApplication.Get_見出し(1, l_配列 with { A_疑わしい繋ぎの位置群 = [120, 3_456,] }));
         }
 
         #endregion

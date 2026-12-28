@@ -177,7 +177,7 @@ namespace Tsugiki.Tests.Core.UnitigBuilding
         [Fact]
         public void Get_見出し_残りから組んだ印()
         {
-            Assert.Equal("7 length=4 leftover=true", AssemblyApplication.Get_見出し(7, new 形を決めた配列("ACGT", 配列の形.断片) { A_Is残りから組んだ = true }));
+            Assert.Equal("7 length=4 topology=unknown leftover=true", AssemblyApplication.Get_見出し(7, new 形を決めた配列("ACGT", 配列の形.断片) { A_Is残りから組んだ = true }));
         }
 
         #endregion

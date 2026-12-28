@@ -98,6 +98,11 @@
         public const string Unitigファイル名 = "unitigs.fasta";
 
         /// <summary>
+        /// 少数派の配列などを除いた、本体だけの書き出し先のファイル名
+        /// </summary>
+        public const string 本体ファイル名 = "main.fasta";
+
+        /// <summary>
         /// 実行中に出した内容を全量残すファイル
         /// </summary>
         public const string ログファイル名 = "Tsugiki.log";

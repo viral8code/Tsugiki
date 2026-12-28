@@ -152,14 +152,7 @@ namespace Tsugiki.Cores.LongRead
                 }
             }
 
-            var l_出力パス = Path.Combine(p_一時ディレクトリ, Consts.Unitigファイル名);
-            using (var l_書き込み = new FastaWriter(l_出力パス))
-            {
-                for (var l_番号 = 0; l_番号 < l_配列群.Count; l_番号++)
-                {
-                    l_書き込み.V_書き込み(AssemblyApplication.Get_見出し(l_番号 + 1, l_配列群[l_番号]), l_配列群[l_番号].A_配列);
-                }
-            }
+            var l_出力パス = ContigFileWriter.Get_書き出したパス(l_配列群, p_一時ディレクトリ);
 
             ResultReporter.V_出力_まとめ(l_配列群, l_出力パス);
         }

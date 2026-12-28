@@ -109,7 +109,7 @@ Nanopore で読んだアンプリコン:
 [Report] かかった時間: 25 秒
 ```
 
-組み上がった配列は `out/unitigs.fasta` にあります。配列ごとに、次のような見出しが付きます。
+組み上がった配列は `out/unitigs.fasta` にあります。注釈や品質評価には、少数派の配列などを除いた `out/main.fasta` を使ってください。配列ごとに、次のような見出しが付きます。
 
 ```text
 >1 length=5386 circular=true relative_depth=1.00 component=1 variants=1
@@ -118,7 +118,7 @@ Nanopore で読んだアンプリコン:
 まず次の点を見てください。
 
 - `length`: 近縁のウイルスのゲノムの長さに近いか
-- `circular=true` / `topology=linear`: ゲノムの形。`topology=unresolved` は、環状か線状かを決められなかったもの
+- `circular=true` / `topology=linear`: ゲノムの形。`topology=unresolved` は環状か線状かを決められなかったもの、`topology=unknown` は環に閉じず形が分からないもの
 - `relative_depth`: 本体を 1 としたときの深さ
 - `contamination=suspected`: 宿主などの混入の疑いがある配列
 - `variant=minor`: 少数派の配列。多数側の配列とは別に書き出している
