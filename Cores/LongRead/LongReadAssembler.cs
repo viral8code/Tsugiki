@@ -265,7 +265,8 @@ namespace Tsugiki.Cores.LongRead
             LongReadSet l_集まり;
             using (new StageTimer("long read load"))
             {
-                l_集まり = new LongReadSet(LongReadLoader.Get_リード群(p_引数.A_長リードのパス), p_引数.A_スレッド数);
+                var l_リード群 = ConcatemerFilter.Get_連なりを除いたリード群(LongReadLoader.Get_リード群(p_引数.A_長リードのパス), LongReadLoader.C_長さの下限, p_引数.A_スレッド数);
+                l_集まり = new LongReadSet(l_リード群, p_引数.A_スレッド数);
             }
 
             return Get_配列群(l_集まり);
