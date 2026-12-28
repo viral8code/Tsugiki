@@ -288,7 +288,11 @@ namespace Tsugiki.Cores.Pipeline
             var (l_配列群, l_変異, l_組み上げのファイル群) = Get_形を決めた配列群と変異(p_引数, p_一時ディレクトリ, p_リード長);
             l_変異 = [.. l_変異, .. Get_短いリードで拾い直した変異(p_引数, p_一時ディレクトリ, l_配列群, l_変異, l_組み上げのファイル群)];
             List<string> l_本体群 = [.. l_配列群.Select(static x => x.A_配列)];
-            l_配列群 = Get_少数側を足した配列群(l_配列群, l_変異, p_引数.A_k長);
+            using (new StageTimer("attach minors"))
+            {
+                l_配列群 = Get_少数側を足した配列群(l_配列群, l_変異, p_引数.A_k長);
+            }
+
             l_配列群 = [.. l_配列群, .. Get_残りから組んだ配列群(p_引数, p_一時ディレクトリ, l_配列群, l_本体群)];
             var l_残した配列群 = HomopolymerFilter.Get_残した配列群(l_配列群, p_引数.A_k長);
             if (l_残した配列群.Count < l_配列群.Count)
@@ -306,7 +310,10 @@ namespace Tsugiki.Cores.Pipeline
                 }
             }
 
-            ResultReporter.V_出力_まとめ(l_配列群, l_出力パス);
+            using (new StageTimer("report"))
+            {
+                ResultReporter.V_出力_まとめ(l_配列群, l_出力パス);
+            }
         }
 
         /// <summary>
@@ -399,7 +406,9 @@ namespace Tsugiki.Cores.Pipeline
             List<string> l_渡りの枝 = [];
             List<string> l_浅い配列 = [];
             HashSet<string> l_数えられない泡 = new(StringComparer.Ordinal);
+            var l_掃除の計測 = new StageTimer("clean graph");
             var l_刈ったunitig群 = TipClipper.Get_先端を刈ったunitig群(l_kmerインデックス, l_深さ計, p_引数.A_変異の書き方 == 変異の書き方.通す, out var l_潰した泡, out var l_変異, out var l_折り返し, l_Is小さいkの段 ? null : p_引数.A_ライブラリ群, p_引数.A_Isアンプリコン, l_埋めた道, l_渡りの枝, l_Is小さいkの段 ? null : l_浅い配列, l_数えられない泡);
+            l_掃除の計測.Dispose();
             l_kmerインデックス.V_解放_控え();
             var l_unitig群 = FigureEightSplitter.Get_8の字を分けたunitig群(l_刈ったunitig群, p_引数.A_k長);
             if (l_Is小さいkの段)
@@ -465,7 +474,13 @@ namespace Tsugiki.Cores.Pipeline
                 l_配列群 = CircularGenomeResolver.Get_形を決めた配列群(l_unitig群, l_kmerインデックス, l_元のファイル群, Tn5Sniffer.IsTn5(l_元のファイル群.Select(static x => x.A_パス)), p_引数.A_Isアンプリコン);
             }
 
-            l_配列群 = [.. l_配列群.Select(x => x with { A_潰した泡数 = Get_潰した泡の数(x, l_潰した泡, p_引数.A_k長), A_折り返し数 = Get_含む数(x, l_折り返し, p_引数.A_k長), A_埋めた数 = Get_含む数(x, l_埋めた道, p_引数.A_k長), A_浅い配列の数 = Get_含む数(x, l_浅い配列, p_引数.A_k長), A_渡りの枝の数 = Get_含む数(x, l_渡りの枝, p_引数.A_k長), A_リードで繋いだ数 = x.A_配列.Length >= SpanningReadJoiner.C_長さの倍数 * p_引数.A_k長 ? Get_含む数(x, l_リードで繋いだ所, p_引数.A_k長) : 0, A_対で繋いだ数 = Get_含む数(x, l_対で繋いだ所, p_引数.A_k長) })];
+            using (new StageTimer("annotate sequences"))
+            {
+                var l_潰して残した索引 = new PathLocator(l_潰した泡.Select(static x => x.A_残した道));
+                var (l_折り返しの索引, l_埋めた索引, l_浅い索引) = (new PathLocator(l_折り返し), new PathLocator(l_埋めた道), new PathLocator(l_浅い配列));
+                var (l_渡りの索引, l_リードの索引, l_対の索引) = (new PathLocator(l_渡りの枝), new PathLocator(l_リードで繋いだ所), new PathLocator(l_対で繋いだ所));
+                l_配列群 = [.. l_配列群.Select(x => x with { A_潰した泡数 = Get_含む数(x, l_潰して残した索引, p_引数.A_k長), A_折り返し数 = Get_含む数(x, l_折り返しの索引, p_引数.A_k長), A_埋めた数 = Get_含む数(x, l_埋めた索引, p_引数.A_k長), A_浅い配列の数 = Get_含む数(x, l_浅い索引, p_引数.A_k長), A_渡りの枝の数 = Get_含む数(x, l_渡りの索引, p_引数.A_k長), A_リードで繋いだ数 = x.A_配列.Length >= SpanningReadJoiner.C_長さの倍数 * p_引数.A_k長 ? Get_含む数(x, l_リードの索引, p_引数.A_k長) : 0, A_対で繋いだ数 = Get_含む数(x, l_対の索引, p_引数.A_k長) })];
+            }
 
             // 繋いだ所を、またぐリード対の数と距離で点検する (アンプリコンは断片の端がプライマーに揃い、見込みが立たない)
             HashSet<string> l_点検する所 = [.. l_埋めた道, .. l_リードで繋いだ所, .. l_対で繋いだ所];
@@ -922,39 +937,12 @@ namespace Tsugiki.Cores.Pipeline
         /// 配列の中に、どちらかの向きで含まれる道の数
         /// </summary>
         /// <param name="p_配列">形を決めた配列</param>
-        /// <param name="p_道群">道</param>
+        /// <param name="p_索引">探す道の索引</param>
         /// <param name="p_k長">k 長</param>
         /// <returns>含まれる道の数 (環では継ぎ目を跨ぐものも数える)</returns>
-        public static int Get_含む数(形を決めた配列 p_配列, IReadOnlyList<string> p_道群, int p_k長)
+        public static int Get_含む数(形を決めた配列 p_配列, PathLocator p_索引, int p_k長)
         {
-            if (p_道群.Count == 0)
-            {
-                return 0;
-            }
-
-            var l_配列 = p_配列.A_形 == 配列の形.環状 ? p_配列.A_配列 + p_配列.A_配列[..Math.Min(p_配列.A_配列.Length, 2 * p_k長)] : p_配列.A_配列;
-            var l_逆 = Util.V_逆相補(l_配列);
-            return p_道群.Count(x => l_配列.Contains(x, StringComparison.Ordinal) || l_逆.Contains(x, StringComparison.Ordinal));
-        }
-
-        /// <summary>
-        /// 配列の中で、読み誤りとみて潰した泡の数 (残した道がどちらかの向きで含まれる数)
-        /// </summary>
-        /// <param name="p_配列">形を決めた配列</param>
-        /// <param name="p_潰した泡">潰した泡</param>
-        /// <param name="p_k長">k 長</param>
-        /// <returns>泡の数</returns>
-        public static int Get_潰した泡の数(形を決めた配列 p_配列, IReadOnlyList<潰した泡> p_潰した泡, int p_k長)
-        {
-            if (p_潰した泡.Count == 0)
-            {
-                return 0;
-            }
-
-            // 環では継ぎ目を跨ぐ泡も数えるため、先頭を末尾に足して探す
-            var l_配列 = p_配列.A_形 == 配列の形.環状 ? p_配列.A_配列 + p_配列.A_配列[..Math.Min(p_配列.A_配列.Length, 2 * p_k長)] : p_配列.A_配列;
-            var l_逆 = Util.V_逆相補(l_配列);
-            return p_潰した泡.Count(x => l_配列.Contains(x.A_残した道, StringComparison.Ordinal) || l_逆.Contains(x.A_残した道, StringComparison.Ordinal));
+            return p_索引.A_Is空 ? 0 : p_索引.Get_位置群(p_配列.A_形 == 配列の形.環状 ? p_配列.A_配列 + p_配列.A_配列[..Math.Min(p_配列.A_配列.Length, 2 * p_k長)] : p_配列.A_配列).Count;
         }
 
         /// <summary>

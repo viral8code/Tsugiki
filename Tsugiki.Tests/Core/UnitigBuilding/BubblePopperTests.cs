@@ -345,8 +345,8 @@ namespace Tsugiki.Tests.Core.UnitigBuilding
             var l_継ぎ目を跨ぐ = l_本体[^30..] + l_本体[..30];
             var l_泡 = new 潰した泡(l_継ぎ目を跨ぐ, "A", 泡の種類.置換, 20, 2);
             var l_環 = new 形を決めた配列(l_本体, 配列の形.環状);
-            Assert.Equal(1, AssemblyApplication.Get_潰した泡の数(l_環, [l_泡], C_k長));
-            Assert.Equal(0, AssemblyApplication.Get_潰した泡の数(l_環 with { A_形 = 配列の形.断片 }, [l_泡], C_k長));
+            Assert.Equal(1, AssemblyApplication.Get_含む数(l_環, new PathLocator([l_泡.A_残した道]), C_k長));
+            Assert.Equal(0, AssemblyApplication.Get_含む数(l_環 with { A_形 = 配列の形.断片 }, new PathLocator([l_泡.A_残した道]), C_k長));
             Assert.Contains(" collapsed_bubbles=1", AssemblyApplication.Get_見出し(1, l_環 with { A_潰した泡数 = 1 }), StringComparison.Ordinal);
         }
 

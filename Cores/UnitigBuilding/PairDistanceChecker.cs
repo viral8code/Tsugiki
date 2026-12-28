@@ -364,16 +364,18 @@ namespace Tsugiki.Cores.UnitigBuilding
             List<string> l_配列群 = [];
             List<int> l_回した量 = [];
             List<所> l_所群 = [];
+            List<string> l_繋いだ所 = [.. p_繋いだ所];
+            var l_索引 = new PathLocator(l_繋いだ所);
             for (var l_番号 = 0; l_番号 < p_配列群.Count; l_番号++)
             {
                 var l_配列 = p_配列群[l_番号];
                 SortedSet<(int A_始まり, int A_長さ)> l_見つけた所 = [];
-                foreach (var l_所 in p_繋いだ所.Where(x => x.Length <= l_配列.Length))
+                // 環では、継ぎ目をまたぐ所も探す (1 周より長い所は見ない)
+                var l_最長 = p_Is環[l_番号] ? l_繋いだ所.Select(static x => x.Length).Where(x => x <= l_配列.Length).DefaultIfEmpty(1).Max() : 1;
+                foreach (var (l_所の番号, l_位置) in l_索引.Get_位置群(l_配列 + l_配列[..(l_最長 - 1)]))
                 {
-                    var l_探す配列 = p_Is環[l_番号] ? l_配列 + l_配列[..(l_所.Length - 1)] : l_配列;
-                    var l_位置 = l_探す配列.IndexOf(l_所, StringComparison.Ordinal);
-                    l_位置 = l_位置 >= 0 ? l_位置 : l_探す配列.IndexOf(Util.V_逆相補(l_所), StringComparison.Ordinal);
-                    if (l_位置 >= 0)
+                    var l_所 = l_繋いだ所[l_所の番号];
+                    if (l_所.Length <= l_配列.Length)
                     {
                         // 両側の k 塩基は元からの配列なので、間だけを見る
                         var l_余白 = Math.Min(p_k長, (l_所.Length - 1) / 2);
