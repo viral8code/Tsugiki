@@ -22,19 +22,34 @@ namespace Tsugiki.Cores.UnitigBuilding
         #region 定数
 
         /// <summary>
-        /// リードの上で候補を引く頭の長さの上限 (1 つの ulong に収まる長さ)
+        /// ハッシュ値を 1 塩基進めるときの倍数 (奇数)
         /// </summary>
-        private const int C_頭の長さの上限 = 31;
+        private const ulong C_進める倍数 = 0x9E37_79B9_7F4A_7C15UL;
 
         /// <summary>
-        /// 候補の頭かもしれない値を先に絞るビット表の大きさ (ビット数)
+        /// 候補かもしれない値を先に絞るビット表の大きさの下限 (2 の何乗ビットか)
         /// </summary>
-        private const int C_絞る表のビット = 20;
+        private const int C_絞る表のビットの下限 = 20;
+
+        /// <summary>
+        /// 候補かもしれない値を先に絞るビット表の大きさの上限 (2 の何乗ビットか。2^27 ビットは 16 MB)
+        /// </summary>
+        private const int C_絞る表のビットの上限 = 27;
+
+        /// <summary>
+        /// 絞る表のビット数を、候補の数の何倍以上にするか
+        /// </summary>
+        private const int C_絞る表の倍率 = 16;
 
         /// <summary>
         /// 一度に 1 つのスレッドへ渡すリードの数
         /// </summary>
         private const int C_まとめる数 = 4_096;
+
+        /// <summary>
+        /// 塩基ごとの、ハッシュ値に足す値 (A・C・G・T の順)
+        /// </summary>
+        private static readonly ulong[] S_塩基の値 = [0xBF58_476D_1CE4_E5B9UL, 0x94D0_49BB_1331_11EBUL, 0xD6E8_FEB8_6659_FD93UL, 0xA076_1D64_78BD_642FUL,];
 
         #endregion
 
@@ -82,9 +97,9 @@ namespace Tsugiki.Cores.UnitigBuilding
             }
 
             var l_k長 = this._索引.A_k長;
-            var l_頭の長さ = Math.Min(C_頭の長さの上限, l_k長);
             Dictionary<string, int> l_番号 = new(StringComparer.Ordinal);
-            Dictionary<ulong, List<(string A_kmer, int A_番号, bool A_Is逆)>> l_頭 = [];
+            // k-mer 全体のハッシュ値で引く。値が重なることはほとんどないが、重なっても取り違えないよう、当たったら文字列で確かめる
+            Dictionary<ulong, List<(string A_kmer, int A_番号, bool A_Is逆)>> l_候補 = [];
             foreach (var l_配列 in p_配列群)
             {
                 for (var l_位置 = 0; l_位置 + l_k長 <= l_配列.Length; l_位置++)
@@ -101,15 +116,15 @@ namespace Tsugiki.Cores.UnitigBuilding
                     // 鎖は、正規向きの k-mer の向きで数える (回文の k-mer は順の鎖にだけ数える)
                     foreach (var (l_向き, l_Is逆) in new[] { (l_正規, false), (Util.V_逆相補(l_正規), true), }.DistinctBy(x => x.Item1, StringComparer.Ordinal))
                     {
-                        if (ReadStartCounter.Get_詰めた値(l_向き, 0, l_頭の長さ) is not { } l_値)
+                        if (Get_ハッシュ値(l_向き) is not { } l_値)
                         {
                             continue;
                         }
 
-                        if (!l_頭.TryGetValue(l_値, out var l_一覧))
+                        if (!l_候補.TryGetValue(l_値, out var l_一覧))
                         {
-                            l_一覧 = [];
-                            l_頭[l_値] = l_一覧;
+                            l_一覧 = new(1);
+                            l_候補[l_値] = l_一覧;
                         }
 
                         l_一覧.Add((l_向き, l_新しい番号, l_Is逆));
@@ -119,11 +134,18 @@ namespace Tsugiki.Cores.UnitigBuilding
 
             var l_順の回数 = new long[l_番号.Count];
             var l_逆の回数 = new long[l_番号.Count];
-            var l_覆い = l_頭の長さ == C_頭の長さの上限 ? ulong.MaxValue >> ((sizeof(ulong) * 8) - (2 * l_頭の長さ)) : (1UL << (2 * l_頭の長さ)) - 1UL;
-            var l_絞る表 = new BitArray(1 << C_絞る表のビット);
-            foreach (var l_値 in l_頭.Keys)
+            // 窓から出る塩基の分を引くための、塩基ごとの値 × 倍数の k 乗
+            var l_出る値 = S_塩基の値.Select(x => unchecked(x * Get_累乗(C_進める倍数, l_k長))).ToArray();
+            var l_ビット = C_絞る表のビットの下限;
+            while (l_ビット < C_絞る表のビットの上限 && (1L << l_ビット) < (long)C_絞る表の倍率 * l_候補.Count)
             {
-                l_絞る表[Get_絞る値(l_値)] = true;
+                l_ビット++;
+            }
+
+            var l_絞る表 = new BitArray(1 << l_ビット);
+            foreach (var l_値 in l_候補.Keys)
+            {
+                l_絞る表[Get_絞る値(l_値, l_ビット)] = true;
             }
 
             // リードを束にして並列に数え、スレッドごとの回数を最後に足す (回数なので、順によらず同じになる)。束を先読みして溜めないよう、1 つずつ渡す
@@ -163,14 +185,19 @@ namespace Tsugiki.Cores.UnitigBuilding
                     var l_ID = Util.Get_塩基ID(p_リード[l_位置]);
                     if (l_ID is < Consts.塩基ID.A or > Consts.塩基ID.T)
                     {
-                        l_続いた数 = 0;
+                        (l_値, l_続いた数) = (0UL, 0);
                         continue;
                     }
 
-                    l_値 = ((l_値 << 2) | (uint)(l_ID - 1)) & l_覆い;
+                    l_値 = unchecked((l_値 * C_進める倍数) + S_塩基の値[l_ID - 1]);
                     l_続いた数++;
-                    var l_開始 = l_位置 - l_頭の長さ + 1;
-                    if (l_続いた数 < l_頭の長さ || l_開始 + l_k長 > p_リード.Length || !l_絞る表[Get_絞る値(l_値)] || !l_頭.TryGetValue(l_値, out var l_一覧))
+                    var l_開始 = l_位置 - l_k長 + 1;
+                    if (l_続いた数 > l_k長)
+                    {
+                        l_値 = unchecked(l_値 - l_出る値[Util.Get_塩基ID(p_リード[l_開始 - 1]) - 1]);
+                    }
+
+                    if (l_続いた数 < l_k長 || !l_絞る表[Get_絞る値(l_値, l_ビット)] || !l_候補.TryGetValue(l_値, out var l_一覧))
                     {
                         continue;
                     }
@@ -193,13 +220,53 @@ namespace Tsugiki.Cores.UnitigBuilding
         #region 内部メソッド
 
         /// <summary>
-        /// 詰めた値を、絞る表の位置にする
+        /// ハッシュ値を、絞る表の位置にする
         /// </summary>
-        /// <param name="p_値">詰めた値</param>
+        /// <param name="p_値">ハッシュ値</param>
+        /// <param name="p_ビット">絞る表の大きさ (2 の何乗ビットか)</param>
         /// <returns>位置</returns>
-        private static int Get_絞る値(ulong p_値)
+        private static int Get_絞る値(ulong p_値, int p_ビット)
         {
-            return (int)(unchecked(p_値 * 0x9E37_79B9_7F4A_7C15UL) >> (64 - C_絞る表のビット));
+            return (int)(unchecked((p_値 ^ (p_値 >> 32)) * C_進める倍数) >> (64 - p_ビット));
+        }
+
+        /// <summary>
+        /// k-mer 全体のハッシュ値 (リードの上で 1 塩基ずつずらして求める値と同じ)
+        /// </summary>
+        /// <param name="p_kmer">k-mer</param>
+        /// <returns>ハッシュ値 (A/C/G/T 以外を含めば null)</returns>
+        private static ulong? Get_ハッシュ値(string p_kmer)
+        {
+            var l_値 = 0UL;
+            foreach (var l_塩基 in p_kmer)
+            {
+                var l_ID = Util.Get_塩基ID(l_塩基);
+                if (l_ID is < Consts.塩基ID.A or > Consts.塩基ID.T)
+                {
+                    return null;
+                }
+
+                l_値 = unchecked((l_値 * C_進める倍数) + S_塩基の値[l_ID - 1]);
+            }
+
+            return l_値;
+        }
+
+        /// <summary>
+        /// 2 の 64 乗を法とする累乗
+        /// </summary>
+        /// <param name="p_値">元の値</param>
+        /// <param name="p_回数">掛ける回数</param>
+        /// <returns>累乗</returns>
+        private static ulong Get_累乗(ulong p_値, int p_回数)
+        {
+            var l_結果 = 1UL;
+            for (var l_回 = 0; l_回 < p_回数; l_回++)
+            {
+                l_結果 = unchecked(l_結果 * p_値);
+            }
+
+            return l_結果;
         }
 
         /// <summary>
