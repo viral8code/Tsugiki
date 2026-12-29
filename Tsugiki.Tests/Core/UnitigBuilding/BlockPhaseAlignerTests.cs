@@ -184,6 +184,32 @@ namespace Tsugiki.Tests.Core.UnitigBuilding
             }
         }
 
+        /// <summary>
+        /// 1 つのブロックが 2 つの鎖に入り、鎖ごとに違う道を指すなら、断片の多い鎖に従う。配列の向きでは変わらない
+        /// </summary>
+        /// <param name="p_Is逆">配列を逆向きに渡すか</param>
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void 二つの鎖に入るブロックは断片の多い鎖に従う(bool p_Is逆)
+        {
+            var l_本体 = Get_乱数配列(700, 76);
+            // 300 から 304 のブロックは道が 3 本。前のブロックとは株 A、次のブロックとは株 C が組になる (株 C のリードは前のブロックに届かない)
+            var (l_株A, l_株B, l_株C) = (Get_置換(l_本体, 300), Get_置換(l_本体, 250, 350), Get_置換(l_本体, 304));
+            List<変異の泡> l_変異群 =
+            [
+                Get_記録(l_本体, l_株B, 250, 251, 1, 15, 7),
+                Get_記録(l_本体, l_株A, 300, 305, 2, 7, 8),
+                Get_記録(l_本体, l_株C, 300, 305, 2, 7, 10),
+                Get_記録(l_本体, l_株B, 350, 351, 3, 18, 7),
+            ];
+            List<string> l_unitig群 = [p_Is逆 ? Util.V_逆相補(l_本体) : l_本体];
+            var l_結果 = BlockPhaseAligner.Get_そろえた変異(ref l_unitig群, l_変異群, this.Get_ライブラリ((l_株A, 8), (l_株B, 7), (l_株C[240..], 20)), 1);
+
+            Assert.Equal(p_Is逆 ? Util.V_逆相補(l_株C) : l_株C, Assert.Single(l_unitig群));
+            Assert.Equal(4, l_結果.Count);
+        }
+
         #endregion
 
         #region 後片付け

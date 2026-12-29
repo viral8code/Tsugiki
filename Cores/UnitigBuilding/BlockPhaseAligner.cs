@@ -77,6 +77,7 @@ namespace Tsugiki.Cores.UnitigBuilding
             // 連鎖の取れる組が続く所を鎖にし、本体が 2 つの株にまたがる鎖だけをそろえる
             Dictionary<int, int> l_入れ替え = [];
             Dictionary<int, (int A_少数側, int A_番号, double A_通す数, double A_残す数)> l_まとめ = [];
+            Dictionary<int, (double A_断片の合計, int A_番号の合計)> l_決めた鎖 = [];
             List<(int A_ブロック, int A_少数側, bool A_Is別の株)> l_鎖 = [];
             for (var l_番 = 0; l_番 < l_ブロック群.Count; l_番++)
             {
@@ -118,8 +119,17 @@ namespace Tsugiki.Cores.UnitigBuilding
                     var l_別の数 = l_鎖.Count(static x => x.A_Is別の株);
                     var l_Is別の株を通す = l_合計[1] > l_合計[0] || (l_合計[1] == l_合計[0] && l_別の数 > l_鎖.Count - l_別の数);
                     var l_番号 = l_鎖.Min(x => l_ブロック群[x.A_ブロック].A_番号);
+                    var (l_断片の合計, l_番号の合計) = (l_合計.Sum(), l_鎖.Sum(x => l_ブロック群[x.A_ブロック].A_番号));
                     foreach (var (l_番, l_少数側, l_Is別の株) in l_鎖)
                     {
+                        // 2 つの鎖に入るブロックは、断片の多い鎖に従う (見る順番、つまり配列の向きで結果を変えない)
+                        if (l_決めた鎖.TryGetValue(l_番, out var l_先) && (l_先.A_断片の合計 > l_断片の合計 || (l_先.A_断片の合計 == l_断片の合計 && l_先.A_番号の合計 <= l_番号の合計)))
+                        {
+                            continue;
+                        }
+
+                        l_決めた鎖[l_番] = (l_断片の合計, l_番号の合計);
+                        _ = l_入れ替え.Remove(l_番);
                         l_まとめ[l_番] = (l_少数側, l_番号, l_合計.Max(), l_合計.Min());
                         if (l_Is別の株 != l_Is別の株を通す)
                         {
