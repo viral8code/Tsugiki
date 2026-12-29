@@ -88,6 +88,21 @@
         /// </summary>
         public 変異の枝の印? A_変異の枝 { get; init; }
 
+        /// <summary>
+        /// 頭の手前に続くと分かっている配列 (分からなければ null)
+        /// </summary>
+        public 隣の印? A_前の隣 { get; init; }
+
+        /// <summary>
+        /// 末尾の先に続くと分かっている配列 (分からなければ null)
+        /// </summary>
+        public 隣の印? A_次の隣 { get; init; }
+
+        /// <summary>
+        /// 長い配列の離れた 2 か所を直に続けた短い配列なら、その印 (そうでなければ null)
+        /// </summary>
+        public 継ぎ目の印? A_継ぎ目 { get; init; }
+
         #endregion
     }
 }

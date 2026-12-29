@@ -35,7 +35,7 @@ namespace Tsugiki.Cores.UnitigBuilding
         }
 
         /// <summary>
-        /// 1 種類の塩基だけでできた、どこにも繋がらない配列を除く。少数側の親の番号は、除いた後の並びに合わせる (親を除いたら、親は分からないとする)
+        /// 1 種類の塩基だけでできた、どこにも繋がらない配列を除く。少数側の親と隣の番号は、除いた後の並びに合わせる (相手を除いたら、分からないとする)
         /// </summary>
         /// <param name="p_配列群">少数側まで足した配列群</param>
         /// <param name="p_k長">k 長</param>
@@ -53,9 +53,15 @@ namespace Tsugiki.Cores.UnitigBuilding
 
             形を決めた配列 V_付け直し(形を決めた配列 p_配列)
             {
+                var l_配列 = p_配列 with { A_前の隣 = Get_付け直した隣(p_配列.A_前の隣), A_次の隣 = Get_付け直した隣(p_配列.A_次の隣) };
                 return p_配列.A_少数側 is not { A_親番号: { } l_親 } l_印
-                    ? p_配列
-                    : p_配列 with { A_少数側 = l_新しい番号.TryGetValue(l_親, out var l_番号) ? l_印 with { A_親番号 = l_番号 } : l_印 with { A_親番号 = null, A_位置 = null } };
+                    ? l_配列
+                    : l_配列 with { A_少数側 = l_新しい番号.TryGetValue(l_親, out var l_番号) ? l_印 with { A_親番号 = l_番号 } : l_印 with { A_親番号 = null, A_位置 = null } };
+            }
+
+            隣の印? Get_付け直した隣(隣の印? p_隣)
+            {
+                return p_隣 is not null && l_新しい番号.TryGetValue(p_隣.A_番号, out var l_番号) ? p_隣 with { A_番号 = l_番号 } : null;
             }
         }
 

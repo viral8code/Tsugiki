@@ -301,6 +301,11 @@ namespace Tsugiki.Cores.Pipeline
                 l_配列群 = l_残した配列群;
             }
 
+            using (new StageTimer("junctions"))
+            {
+                l_配列群 = JunctionMarker.Get_印を付けた配列群(l_配列群);
+            }
+
             var l_出力パス = ContigFileWriter.Get_書き出したパス(l_配列群, p_一時ディレクトリ);
 
             using (new StageTimer("report"))
@@ -481,6 +486,13 @@ namespace Tsugiki.Cores.Pipeline
             {
                 using var l_点検の計測 = new StageTimer("pair check");
                 l_配列群 = Get_点検した配列群(l_配列群, l_点検する所, p_引数.A_k長, Get_控えた頭の対群());
+            }
+
+            // 間の塩基が決まらずに切れたままの端に、リード対で決まる隣の番号を書く
+            if (p_引数.A_変異の書き方 == 変異の書き方.通す && p_引数.A_Hasペア)
+            {
+                using var l_隣の計測 = new StageTimer("neighbors");
+                l_配列群 = NeighborMarker.Get_印を付けた配列群(l_配列群, p_引数.A_k長, Get_控えた頭の対群(), x => [.. l_深さ計.Get_深さ群(x).Select(static y => y.A_合計)], p_引数.A_Isアンプリコン);
             }
 
             return (l_配列群, l_変異, l_組み上げのファイル群);
@@ -757,6 +769,21 @@ namespace Tsugiki.Cores.Pipeline
             if (p_配列.A_疑わしい繋ぎの位置群.Count > 0)
             {
                 _ = l_見出し.Append(" suspect_joins=").AppendJoin(',', p_配列.A_疑わしい繋ぎの位置群);
+            }
+
+            if (p_配列.A_前の隣 is { } l_前)
+            {
+                _ = l_見出し.Append(FormattableString.Invariant($" prev={l_前.A_番号}{(l_前.A_Is逆 ? '-' : '+')} prev_pairs={l_前.A_組数}"));
+            }
+
+            if (p_配列.A_次の隣 is { } l_次)
+            {
+                _ = l_見出し.Append(FormattableString.Invariant($" next={l_次.A_番号}{(l_次.A_Is逆 ? '-' : '+')} next_pairs={l_次.A_組数}"));
+            }
+
+            if (p_配列.A_継ぎ目 is { } l_継ぎ目)
+            {
+                _ = l_見出し.Append(FormattableString.Invariant($" junction_of={l_継ぎ目.A_番号} junction_at={l_継ぎ目.A_手前の位置},{l_継ぎ目.A_先の位置} junction_type={(l_継ぎ目.A_Is逆 ? "inverted" : "direct")}"));
             }
 
             if (p_配列.A_少数側の数 > 0)

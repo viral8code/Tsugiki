@@ -690,8 +690,9 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <param name="p_長い群">長い unitig</param>
         /// <param name="p_目印">目印の表</param>
         /// <param name="p_頭の対群">リード対の、頭の目印を詰めた値</param>
+        /// <param name="p_位置の種類の下限">相手とみるのに要る、組の位置の種類の下限</param>
         /// <returns>端の組 (端の番号の順) と、挿入長の幅の下と上</returns>
-        internal static (List<候補> A_候補群, int A_下, int A_上) Get_候補群(List<string> p_長い群, Dictionary<ulong, 置き場所> p_目印, List<(ulong A_順, ulong A_逆)> p_頭の対群)
+        internal static (List<候補> A_候補群, int A_下, int A_上) Get_候補群(List<string> p_長い群, Dictionary<ulong, 置き場所> p_目印, List<(ulong A_順, ulong A_逆)> p_頭の対群, int p_位置の種類の下限 = C_位置の種類の下限)
         {
             SortedDictionary<int, int> l_挿入長 = [];
             Dictionary<(int A_端1, int A_端2), List<(int A_長さ1, int A_長さ2)>> l_渡り = [];
@@ -756,7 +757,7 @@ namespace Tsugiki.Cores.UnitigBuilding
 
             var l_候補群 = l_渡り.Where(x => (x.Key.A_端1 >> 1) != (x.Key.A_端2 >> 1)
                     && x.Value.Count >= C_組の下限
-                    && x.Value.Distinct().Count() >= C_位置の種類の下限
+                    && x.Value.Distinct().Count() >= p_位置の種類の下限
                     && x.Value.Count >= C_相手の割合 * Math.Max(Get_渡る数(x.Key.A_端1, x.Key.A_端2), Get_渡る数(x.Key.A_端2, x.Key.A_端1)))
                 .OrderBy(static x => x.Key)
                 .Select(static x => new 候補(x.Key.A_端1, x.Key.A_端2, x.Value.Count, x.Value.Select(static y => y.A_長さ1 + y.A_長さ2).Order().ElementAt(x.Value.Count / 2)))
@@ -933,7 +934,7 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <param name="p_候補群">道の決まった端の組</param>
         /// <param name="p_深さ">unitig の番号 → 深さ</param>
         /// <returns>端の番号 → 繋ぎ (両方の端から引ける)</returns>
-        private static Dictionary<int, 候補> Get_繋ぎ(List<候補> p_候補群, Dictionary<int, double> p_深さ)
+        internal static Dictionary<int, 候補> Get_繋ぎ(List<候補> p_候補群, Dictionary<int, double> p_深さ)
         {
             Dictionary<int, 候補> l_相手 = [];
             // 組の多い順に採り、輪になる最後の 1 か所は繋がない
@@ -1001,7 +1002,7 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <param name="p_配列">配列</param>
         /// <param name="p_長さ">長さの上限</param>
         /// <returns>真ん中の配列 (短ければ全体)</returns>
-        private static string Get_真ん中(string p_配列, int p_長さ)
+        internal static string Get_真ん中(string p_配列, int p_長さ)
         {
             return p_配列.Length <= p_長さ ? p_配列 : p_配列.Substring((p_配列.Length - p_長さ) / 2, p_長さ);
         }
