@@ -308,9 +308,16 @@ namespace Tsugiki.Cores.Pipeline
 
             var l_出力パス = ContigFileWriter.Get_書き出したパス(l_配列群, p_一時ディレクトリ);
 
+            List<(string A_配列, int A_回数)> l_代表群;
+            using (new StageTimer("representative"))
+            {
+                l_代表群 = RepresentativeAssembler.Get_代表群(l_配列群.Where(ContigFileWriter.Is本体).Select(static x => x.A_配列), () => FastqReader.Get_全ペア塩基列(p_引数.A_ライブラリ群), p_引数.A_k長);
+                RepresentativeAssembler.V_書き出す(l_代表群, p_一時ディレクトリ);
+            }
+
             using (new StageTimer("report"))
             {
-                ResultReporter.V_出力_まとめ(l_配列群, l_出力パス);
+                ResultReporter.V_出力_まとめ(l_配列群, l_出力パス, l_代表群.Count);
             }
         }
 

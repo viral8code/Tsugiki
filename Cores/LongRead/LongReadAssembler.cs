@@ -154,7 +154,7 @@ namespace Tsugiki.Cores.LongRead
 
             var l_出力パス = ContigFileWriter.Get_書き出したパス(l_配列群, p_一時ディレクトリ);
 
-            ResultReporter.V_出力_まとめ(l_配列群, l_出力パス);
+            ResultReporter.V_出力_まとめ(l_配列群, l_出力パス, 0);
         }
 
         /// <summary>

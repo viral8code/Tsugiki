@@ -17,7 +17,8 @@ namespace Tsugiki.Cores.Pipeline
         /// </summary>
         /// <param name="p_配列群">書き出した配列</param>
         /// <param name="p_出力パス">書き出した FASTA</param>
-        public static void V_出力_まとめ(IReadOnlyList<形を決めた配列> p_配列群, string p_出力パス)
+        /// <param name="p_代表数">本体が砕けたので別に書いた、代表の配列の数</param>
+        public static void V_出力_まとめ(IReadOnlyList<形を決めた配列> p_配列群, string p_出力パス, int p_代表数)
         {
             // 少数派の配列は多数側の一部を言い直したものなので、本数と長さに入れない
             var l_主な配列群 = p_配列群.Where(static x => x.A_少数側 is null).ToList();
@@ -34,6 +35,7 @@ namespace Tsugiki.Cores.Pipeline
             V_出力_あれば(メッセージID.まとめ_少数派, p_配列群.Count - l_主な配列群.Count);
             V_出力_あれば(メッセージID.まとめ_混入, p_配列群.Count(static x => x.A_混入 is { A_Is混入の疑い: true }));
             V_出力_あれば(メッセージID.まとめ_疑わしい繋ぎ, p_配列群.Sum(static x => x.A_疑わしい繋ぎの位置群.Count));
+            V_出力_あれば(メッセージID.まとめ_代表, p_代表数);
             Logger.V_出力(メッセージID.まとめ_出力先, p_出力パス, Consts.ログファイル名);
             using var l_プロセス = Process.GetCurrentProcess();
             Logger.V_出力(メッセージID.まとめ_時間, (DateTime.Now - l_プロセス.StartTime).TotalSeconds);

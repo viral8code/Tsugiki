@@ -103,6 +103,11 @@
         public const string 本体ファイル名 = "main.fasta";
 
         /// <summary>
+        /// 本体が砕けたときだけ書く、代表の配列の書き出し先のファイル名
+        /// </summary>
+        public const string 代表ファイル名 = "representative.fasta";
+
+        /// <summary>
         /// 実行中に出した内容を全量残すファイル
         /// </summary>
         public const string ログファイル名 = "Tsugiki.log";

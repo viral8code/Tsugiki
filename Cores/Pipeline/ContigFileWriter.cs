@@ -44,7 +44,7 @@ namespace Tsugiki.Cores.Pipeline
         /// </summary>
         /// <param name="p_配列">配列</param>
         /// <returns>少数派でも、残りのリードから組んだものでもなければ true</returns>
-        private static bool Is本体(形を決めた配列 p_配列)
+        public static bool Is本体(形を決めた配列 p_配列)
         {
             return p_配列.A_少数側 is null && !p_配列.A_Is残りから組んだ;
         }
