@@ -14,6 +14,11 @@
         #region 公開プロパティ
 
         /// <summary>
+        /// 環に閉じず、両端の積み上がりから線状と決めたか
+        /// </summary>
+        public bool A_Is両端で決めた { get; init; }
+
+        /// <summary>
         /// 混入の判定 (まだ決めていなければ null)
         /// </summary>
         public 混入の判定? A_混入 { get; init; }

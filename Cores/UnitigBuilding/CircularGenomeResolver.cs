@@ -43,6 +43,16 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// 積み上がりとみなす、同じ鎖の 2 番目に多い位置に対する倍率 (積み上がりが 1 か所に絞れること)
         /// </summary>
         public const double C_2番目に対する倍率 = 3D;
+
+        /// <summary>
+        /// 環に閉じない配列の形を決めるのに要る長さ
+        /// </summary>
+        public const int C_線状と決める最短 = 1000;
+
+        /// <summary>
+        /// 環に閉じない配列の両端の同じ配列を、末端反復とみなす長さの下限 (偶然の一致は 4 の 9 乗分の 1)
+        /// </summary>
+        public const int C_両端の反復の下限 = 9;
         #endregion
 
         #region 公開メソッド
@@ -98,7 +108,7 @@ namespace Tsugiki.Cores.UnitigBuilding
                     continue;
                 }
 
-                var l_形 = l_Is環[l_番号] ? Get_形を決めた環の全体(l_本体群[l_番号], l_始まり群[l_番号], l_継ぎ目に枝[l_番号], p_Is端の消えるライブラリ) : new 形を決めた配列(l_本体群[l_番号], 配列の形.断片);
+                var l_形 = l_Is環[l_番号] ? Get_形を決めた環の全体(l_本体群[l_番号], l_始まり群[l_番号], l_継ぎ目に枝[l_番号], p_Is端の消えるライブラリ) : Get_形を決めた線(l_本体群[l_番号], l_始まり群[l_番号].A_順鎖, l_始まり群[l_番号].A_逆鎖);
                 l_結果.Add(l_形 with { A_混入 = l_判定群[l_番号] });
             }
 
@@ -111,6 +121,12 @@ namespace Tsugiki.Cores.UnitigBuilding
             l_結果.Sort(static (x, y) => string.CompareOrdinal(x.A_配列, y.A_配列));
             for (var l_番号 = 0; l_番号 < l_結果.Count; l_番号++)
             {
+                if (l_結果[l_番号].A_Is両端で決めた)
+                {
+                    Logger.V_出力(メッセージID.両端で線状と判定, l_結果[l_番号].A_配列.Length);
+                    continue;
+                }
+
                 switch (l_結果[l_番号].A_形)
                 {
                     case 配列の形.末端反復:
@@ -196,6 +212,34 @@ namespace Tsugiki.Cores.UnitigBuilding
             }
 
             return l_反復長 * 2 <= l_周長 ? new 形を決めた配列(l_回転済み + l_回転済み[..l_反復長], 配列の形.末端反復, l_反復長) : new 形を決めた配列(p_本体, 配列の形.保留);
+        }
+
+        /// <summary>
+        /// 環に閉じなかった配列の形を決める。順鎖の始まりが先頭に、逆鎖の始まりが末尾に、ちょうど積み上がるときだけ線状とする
+        /// </summary>
+        /// <remarks>
+        /// 途中で切れた断片の端には、どちらの鎖の始まりも積み上がらない。片端だけの積み上がりは、偶然の偏りと見分けられないので使わない。
+        /// </remarks>
+        /// <param name="p_配列">配列</param>
+        /// <param name="p_順鎖の始まり">位置ごとの、順鎖のリードの 5' 端の数</param>
+        /// <param name="p_逆鎖の始まり">位置ごとの、逆鎖のリードの 5' 端の数</param>
+        /// <returns>形を決めた配列 (配列そのものは変えない)</returns>
+        public static 形を決めた配列 Get_形を決めた線(string p_配列, long[] p_順鎖の始まり, long[] p_逆鎖の始まり)
+        {
+            if (p_配列.Length < C_線状と決める最短 || Get_積み上がりの位置(p_順鎖の始まり) is not 0 || Get_積み上がりの位置(p_逆鎖の始まり) != p_配列.Length - 1)
+            {
+                return new 形を決めた配列(p_配列, 配列の形.断片);
+            }
+
+            for (var l_長さ = p_配列.Length / 2; l_長さ >= C_両端の反復の下限; l_長さ--)
+            {
+                if (p_配列.AsSpan(0, l_長さ).SequenceEqual(p_配列.AsSpan(p_配列.Length - l_長さ)))
+                {
+                    return new 形を決めた配列(p_配列, 配列の形.末端反復, l_長さ) { A_Is両端で決めた = true };
+                }
+            }
+
+            return new 形を決めた配列(p_配列, 配列の形.線状) { A_Is両端で決めた = true };
         }
 
         /// <summary>

@@ -204,6 +204,83 @@ namespace Tsugiki.Tests.Core.UnitigBuilding
             Assert.Equal(l_本体, l_結果.A_配列);
         }
 
+        /// <summary>
+        /// 環に閉じない配列は、順鎖が先頭、逆鎖が末尾にちょうど積み上がるときだけ線状とし、配列は変えない
+        /// </summary>
+        /// <param name="p_順鎖の位置">順鎖の積み上がりの位置 (負ならなし)</param>
+        /// <param name="p_逆鎖の位置">逆鎖の積み上がりの、末尾からの位置 (負ならなし)</param>
+        /// <param name="p_Is線状">線状と決まるか</param>
+        [Theory]
+        [InlineData(0, 0, true)]
+        [InlineData(0, -1, false)]
+        [InlineData(-1, 0, false)]
+        [InlineData(1, 0, false)]
+        [InlineData(0, 1, false)]
+        [InlineData(-1, -1, false)]
+        public void Get_形を決めた線_両端ちょうどの積み上がりだけ線状(int p_順鎖の位置, int p_逆鎖の位置, bool p_Is線状)
+        {
+            var l_配列 = Get_本体();
+            var l_順鎖 = Get_平ら();
+            var l_逆鎖 = Get_平ら();
+            if (p_順鎖の位置 >= 0)
+            {
+                l_順鎖[p_順鎖の位置] = C_積み上がり;
+            }
+
+            if (p_逆鎖の位置 >= 0)
+            {
+                l_逆鎖[^(p_逆鎖の位置 + 1)] = C_積み上がり;
+            }
+
+            var l_結果 = CircularGenomeResolver.Get_形を決めた線(l_配列, l_順鎖, l_逆鎖);
+
+            Assert.Equal(p_Is線状 ? 配列の形.線状 : 配列の形.断片, l_結果.A_形);
+            Assert.Equal(p_Is線状, l_結果.A_Is両端で決めた);
+            Assert.Equal(l_配列, l_結果.A_配列);
+        }
+
+        /// <summary>
+        /// 両端が分子の端で、先頭と末尾に同じ配列が下限以上あれば、その長さを末端反復として書く
+        /// </summary>
+        /// <param name="p_反復長">両端の同じ配列の長さ</param>
+        /// <param name="p_書く長さ">書く末端反復の長さ</param>
+        [Theory]
+        [InlineData(8, 0)]
+        [InlineData(9, 9)]
+        [InlineData(12, 12)]
+        [InlineData(200, 200)]
+        public void Get_形を決めた線_両端の同じ配列は末端反復(int p_反復長, int p_書く長さ)
+        {
+            // 反復の手前の塩基を先頭側の続きと変え、ちょうどの長さにする
+            var l_本体 = Get_本体();
+            var l_配列 = "C" + l_本体[1..p_反復長] + "A" + l_本体[(p_反復長 + 1)..^(p_反復長 + 1)] + "G" + "C" + l_本体[1..p_反復長];
+            var l_順鎖 = Get_平ら();
+            var l_逆鎖 = Get_平ら();
+            l_順鎖[0] = C_積み上がり;
+            l_逆鎖[^1] = C_積み上がり;
+
+            var l_結果 = CircularGenomeResolver.Get_形を決めた線(l_配列, l_順鎖, l_逆鎖);
+
+            Assert.Equal(p_書く長さ > 0 ? 配列の形.末端反復 : 配列の形.線状, l_結果.A_形);
+            Assert.Equal(p_書く長さ, l_結果.A_末端反復長);
+            Assert.Equal(l_配列, l_結果.A_配列);
+        }
+
+        /// <summary>
+        /// 短い配列では、両端に積み上がっても決めない
+        /// </summary>
+        [Fact]
+        public void Get_形を決めた線_短ければ決めない()
+        {
+            var l_長さ = CircularGenomeResolver.C_線状と決める最短 - 1;
+            var l_順鎖 = Get_平ら()[..l_長さ];
+            var l_逆鎖 = Get_平ら()[..l_長さ];
+            l_順鎖[0] = C_積み上がり;
+            l_逆鎖[^1] = C_積み上がり;
+
+            Assert.Equal(配列の形.断片, CircularGenomeResolver.Get_形を決めた線(Get_本体()[..l_長さ], l_順鎖, l_逆鎖).A_形);
+        }
+
         #endregion
 
         #region 内部メソッド
