@@ -30,12 +30,13 @@ namespace Tsugiki.Cores.UnitigBuilding
         public static List<byte[]> Get_閉路開始kmer(TrustedKmerIndex p_kmerインデックス, IReadOnlyList<string> p_walk結果, int p_k長)
         {
             var l_覆済み = new 正規形集合(p_k長);
-            foreach (var l_配列 in p_walk結果)
-            {
-                V_記録_覆った範囲(l_覆済み, l_配列, p_k長);
-            }
+            var l_スレッド数 = Math.Max(1, ConfigurationManager.A_実行時引数.A_スレッド数);
+            _ = Parallel.ForEach(p_walk結果, new ParallelOptions { MaxDegreeOfParallelism = l_スレッド数 }, x => V_記録_覆った範囲(l_覆済み, x, p_k長));
 
-            var l_未覆 = p_kmerインデックス.Get_信頼kmer一覧().AsParallel().AsOrdered().WithDegreeOfParallelism(Math.Max(1, ConfigurationManager.A_実行時引数.A_スレッド数)).Where(x => !l_覆済み.Haskmer(x)).ToList();
+            // 64 塩基までは詰めた値のまま調べ、残ったものだけを塩基 ID の列に戻す (順は同じ)
+            var l_未覆 = p_k長 <= 64
+                ? p_kmerインデックス.Get_信頼パック値一覧().ToArray().AsParallel().AsOrdered().WithDegreeOfParallelism(l_スレッド数).Where(x => !l_覆済み.Haskmer(x)).Select(x => Get_塩基列(x, p_k長)).ToList()
+                : p_kmerインデックス.Get_信頼kmer一覧().AsParallel().AsOrdered().WithDegreeOfParallelism(l_スレッド数).Where(x => !l_覆済み.Haskmer(x)).ToList();
             List<byte[]> l_開始kmer = [];
             foreach (var l_kmer in l_未覆)
             {
@@ -56,6 +57,24 @@ namespace Tsugiki.Cores.UnitigBuilding
         #endregion
 
         #region 内部メソッド
+
+        /// <summary>
+        /// 詰めた値を塩基 ID の列に戻す
+        /// </summary>
+        /// <param name="p_値">2 bit ずつ右に詰めた k-mer</param>
+        /// <param name="p_k長"></param>
+        /// <returns>塩基 ID の列</returns>
+        private static byte[] Get_塩基列(UInt128 p_値, int p_k長)
+        {
+            var l_列 = new byte[p_k長];
+            for (var l_位置 = p_k長 - 1; l_位置 >= 0; l_位置--)
+            {
+                l_列[l_位置] = (byte)((int)(p_値 & 3) + Consts.塩基ID.A);
+                p_値 >>= 2;
+            }
+
+            return l_列;
+        }
 
         /// <summary>
         /// 走査で得た配列が覆った k-mer を記録する

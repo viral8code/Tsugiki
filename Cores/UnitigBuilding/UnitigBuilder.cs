@@ -20,8 +20,8 @@ namespace Tsugiki.Cores.UnitigBuilding
         {
             var l_k長 = p_kmerインデックス.A_k長;
             var l_walk結果 = UnitigMaker.Get_walk結果(p_kmerインデックス, p_kmerインデックス.Get_開始kmer一覧());
-            HashSet<string> l_正規形 = [.. l_walk結果.Select(Get_正規向き)];
-            var l_閉路の開始kmer = CyclicUnitigFinder.Get_閉路開始kmer(p_kmerインデックス, l_walk結果, l_k長);
+            HashSet<string> l_正規形 = [.. l_walk結果.AsParallel().AsOrdered().WithDegreeOfParallelism(Math.Max(1, ConfigurationManager.A_実行時引数.A_スレッド数)).Select(Get_正規向き)];
+            var l_閉路の開始kmer = CyclicUnitigFinder.Get_閉路開始kmer(p_kmerインデックス, [.. l_正規形], l_k長);
             if (l_閉路の開始kmer.Count > 0)
             {
                 Logger.V_出力(メッセージID.分岐のない閉路, l_閉路の開始kmer.Count);

@@ -33,6 +33,17 @@ namespace Tsugiki.IO
         }
 
         /// <summary>
+        /// 指定したファイル群のリードを、塩基列だけの束にして流す (文字列に戻すのは、束を受け取った側のスレッドで行う)
+        /// </summary>
+        /// <param name="p_パス群">ファイルのパス</param>
+        /// <param name="p_本数">1 つの束のリードの数</param>
+        /// <returns>束の並び</returns>
+        public static IEnumerable<IEnumerable<string>> Get_生リードの束(IEnumerable<string> p_パス群, int p_本数)
+        {
+            return p_パス群.Where(static x => !string.IsNullOrWhiteSpace(x)).SelectMany(x => 塩基列控え.Get_塩基列の束(x, p_本数));
+        }
+
+        /// <summary>
         /// 指定したファイル群のリードを、塩基列とクオリティの組で順に流す
         /// </summary>
         /// <param name="p_ファイル群">ファイルのパスと Phred オフセット</param>

@@ -61,7 +61,7 @@ namespace Tsugiki.Cores.UnitigBuilding
             }
 
             var l_k長 = this._索引.A_k長;
-            var (l_番号, l_順の回数, l_逆の回数) = KmerOccurrenceCounter.Get_回数(p_配列群, l_k長, FastqReader.Get_生リード列(this._パス群), Math.Max(1, ConfigurationManager.A_実行時引数.A_スレッド数));
+            var (l_番号, l_順の回数, l_逆の回数) = KmerOccurrenceCounter.Get_回数(p_配列群, l_k長, FastqReader.Get_生リードの束(this._パス群, KmerOccurrenceCounter.C_まとめる数), Math.Max(1, ConfigurationManager.A_実行時引数.A_スレッド数));
             return [.. p_配列群.Select(x => Get_鎖ごとの深さ(x, l_k長, l_番号, l_順の回数, l_逆の回数))];
         }
 

@@ -157,6 +157,29 @@ namespace Tsugiki.Tests.IO
         }
 
         /// <summary>
+        /// 詰めたままの束から戻した塩基列は、控えの有無によらず元と同じ
+        /// </summary>
+        /// <param name="p_本数">1 つの束の本数</param>
+        [Theory]
+        [InlineData(1)]
+        [InlineData(3)]
+        [InlineData(1000)]
+        public void 束から戻した塩基列は元と同じ(int p_本数)
+        {
+            塩基列控え.A_置き場所 = Path.Combine(this._作業ディレクトリ, C_項目_bases);
+            string[] l_元 = [.. C_塩基列群, "A", "ACGTA", "ACGNNT", "TTTTTTTT"];
+            var l_パス = this.V_書出_FASTQ(C_ファイル名_reads_fq, l_元);
+            var l_期待 = new FastqReaderの塩基列(l_パス).ToList();
+            Assert.Equal(l_期待, 塩基列控え.Get_塩基列の束(l_パス, p_本数).SelectMany(static x => x));
+            Assert.True(塩基列控え.Has控え(l_パス));
+
+            // 中身を読むのを、束をすべて受け取った後にしても変わらない
+            var l_束群 = 塩基列控え.Get_塩基列の束(l_パス, p_本数).ToList();
+            Assert.Equal((l_期待.Count + p_本数 - 1) / p_本数, l_束群.Count);
+            Assert.Equal(l_期待, l_束群.SelectMany(static x => x));
+        }
+
+        /// <summary>
         /// 途中で読むのをやめたら控えを登録しない
         /// </summary>
         [Fact]

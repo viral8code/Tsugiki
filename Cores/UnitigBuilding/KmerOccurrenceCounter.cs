@@ -38,7 +38,7 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <summary>
         /// 一度に 1 つのスレッドへ渡すリードの数
         /// </summary>
-        private const int C_まとめる数 = 4_096;
+        public const int C_まとめる数 = 4_096;
 
         /// <summary>
         /// 塩基ごとの、ハッシュ値に足す値 (A・C・G・T の順)
@@ -58,6 +58,19 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <param name="p_スレッド数">スレッド数</param>
         /// <returns>正規向きの k-mer → 番号と、番号ごとの、正規向きで読んだ回数と逆相補で読んだ回数</returns>
         public static (Dictionary<string, int> A_番号, long[] A_順の回数, long[] A_逆の回数) Get_回数(IEnumerable<string> p_配列群, int p_k長, IEnumerable<string> p_リード列, int p_スレッド数)
+        {
+            return Get_回数(p_配列群, p_k長, (IEnumerable<IEnumerable<string>>)p_リード列.Chunk(C_まとめる数), p_スレッド数);
+        }
+
+        /// <summary>
+        /// 配列群の k-mer が、束に分けたリードに何回出るかを数える (束の中身は、数えるスレッドが読む)
+        /// </summary>
+        /// <param name="p_配列群">配列 (k より短いものは数えない)</param>
+        /// <param name="p_k長">k 長</param>
+        /// <param name="p_リードの束">リードの束</param>
+        /// <param name="p_スレッド数">スレッド数</param>
+        /// <returns>正規向きの k-mer → 番号と、番号ごとの、正規向きで読んだ回数と逆相補で読んだ回数</returns>
+        public static (Dictionary<string, int> A_番号, long[] A_順の回数, long[] A_逆の回数) Get_回数(IEnumerable<string> p_配列群, int p_k長, IEnumerable<IEnumerable<string>> p_リードの束, int p_スレッド数)
         {
             Dictionary<string, int> l_番号 = new(StringComparer.Ordinal);
             // k-mer 全体のハッシュ値で引く。値が重なることはほとんどないが、重なっても取り違えないよう、当たったら文字列で確かめる
@@ -112,7 +125,7 @@ namespace Tsugiki.Cores.UnitigBuilding
 
             // リードを束にして並列に数え、スレッドごとの回数を最後に足す (回数なので、順によらず同じになる)。束を先読みして溜めないよう、1 つずつ渡す
             _ = Parallel.ForEach(
-                Partitioner.Create(p_リード列.Chunk(C_まとめる数), EnumerablePartitionerOptions.NoBuffering),
+                Partitioner.Create(p_リードの束, EnumerablePartitionerOptions.NoBuffering),
                 new ParallelOptions { MaxDegreeOfParallelism = p_スレッド数 },
                 () => (A_順: new long[l_番号.Count], A_逆: new long[l_番号.Count]),
                 (l_束, _, l_回数) =>

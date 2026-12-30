@@ -104,6 +104,19 @@ namespace Tsugiki.IO
         }
 
         /// <summary>
+        /// FASTQ の塩基列を、束ごとに返す。控えがあれば詰めたまま渡し、文字列に戻すのは受け取った側が行う
+        /// </summary>
+        /// <param name="p_パス">FASTQ のパス</param>
+        /// <param name="p_本数">1 つの束のリードの数</param>
+        /// <returns>塩基列を順に返す束の並び (どのスレッドで読んでもよい)</returns>
+        public static IEnumerable<IEnumerable<string>> Get_塩基列の束(string p_パス, int p_本数)
+        {
+            return A_置き場所 is not null && _控え群.TryGetValue(Path.GetFullPath(p_パス), out var l_控え) && l_控え.A_版 == Get_版(p_パス)
+                ? Get_控えの束(l_控え.A_控えパス, p_本数)
+                : Get_塩基列(p_パス).Chunk(p_本数);
+        }
+
+        /// <summary>
         /// FASTQ の ID と塩基列を先頭から順に返す
         /// </summary>
         /// <param name="p_パス">FASTQ のパス</param>
@@ -280,15 +293,85 @@ namespace Tsugiki.IO
                 var l_頭 = Get_可変長整数(l_読み込み) ?? throw new InvalidDataException(C_項目_塩基列の控えが途中で切れている);
                 var l_長さ = (int)(l_頭 >> 1);
                 var l_Isそのまま = (l_頭 & C_そのままの目印) != 0UL;
-                var l_バイト数 = l_Isそのまま ? l_長さ : (l_長さ + C_バイトあたりの塩基数 - 1) / C_バイトあたりの塩基数;
+                var l_バイト数 = Get_バイト数(l_頭);
                 if (l_バッファ.Length < l_バイト数)
                 {
                     l_バッファ = new byte[l_バイト数];
                 }
 
                 l_読み込み.ReadExactly(l_バッファ, 0, l_バイト数);
-                yield return (l_ID, l_Isそのまま ? Encoding.UTF8.GetString(l_バッファ, 0, l_バイト数) : Get_展開済み(l_バッファ, l_長さ));
+                yield return (l_ID, l_Isそのまま ? Encoding.UTF8.GetString(l_バッファ, 0, l_バイト数) : Get_展開済み(l_バッファ, 0, l_長さ));
             }
+        }
+
+        /// <summary>
+        /// 控えの塩基列を、詰めたまま束にして返す
+        /// </summary>
+        /// <param name="p_控えパス">控えのパス</param>
+        /// <param name="p_本数">1 つの束のリードの数</param>
+        /// <returns>束の並び</returns>
+        private static IEnumerable<IEnumerable<string>> Get_控えの束(string p_控えパス, int p_本数)
+        {
+            using var l_読み込み = new BufferedStream(中間データ置き場.Get_読込ストリーム(p_控えパス), C_バッファの大きさ);
+            var l_捨てる = new byte[256];
+            List<(int A_開始, ulong A_頭)> l_記録群 = new(p_本数);
+            var l_中身 = new byte[C_バッファの大きさ];
+            var l_使った = 0;
+            while (Get_可変長整数(l_読み込み) is { } l_ID長)
+            {
+                if (l_捨てる.Length < (int)l_ID長)
+                {
+                    l_捨てる = new byte[(int)l_ID長];
+                }
+
+                l_読み込み.ReadExactly(l_捨てる, 0, (int)l_ID長);
+                var l_頭 = Get_可変長整数(l_読み込み) ?? throw new InvalidDataException(C_項目_塩基列の控えが途中で切れている);
+                var l_バイト数 = Get_バイト数(l_頭);
+                if (l_中身.Length < l_使った + l_バイト数)
+                {
+                    Array.Resize(ref l_中身, Math.Max(2 * l_中身.Length, l_使った + l_バイト数));
+                }
+
+                l_読み込み.ReadExactly(l_中身, l_使った, l_バイト数);
+                l_記録群.Add((l_使った, l_頭));
+                l_使った += l_バイト数;
+                if (l_記録群.Count == p_本数)
+                {
+                    yield return Get_束の塩基列(l_中身[..l_使った], [.. l_記録群]);
+                    l_記録群.Clear();
+                    l_使った = 0;
+                }
+            }
+
+            if (l_記録群.Count > 0)
+            {
+                yield return Get_束の塩基列(l_中身[..l_使った], [.. l_記録群]);
+            }
+        }
+
+        /// <summary>
+        /// 詰めた束を、塩基列に戻しながら順に返す
+        /// </summary>
+        /// <param name="p_中身">詰めたバイト列を続けたもの</param>
+        /// <param name="p_記録群">1 本ごとの、始まりの位置と、長さと目印</param>
+        /// <returns>塩基列の並び</returns>
+        private static IEnumerable<string> Get_束の塩基列(byte[] p_中身, (int A_開始, ulong A_頭)[] p_記録群)
+        {
+            foreach (var (l_開始, l_頭) in p_記録群)
+            {
+                yield return (l_頭 & C_そのままの目印) != 0UL ? Encoding.UTF8.GetString(p_中身, l_開始, Get_バイト数(l_頭)) : Get_展開済み(p_中身, l_開始, (int)(l_頭 >> 1));
+            }
+        }
+
+        /// <summary>
+        /// 1 本の塩基列が控えで占めるバイト数
+        /// </summary>
+        /// <param name="p_頭">長さと目印</param>
+        /// <returns>バイト数</returns>
+        private static int Get_バイト数(ulong p_頭)
+        {
+            var l_長さ = (int)(p_頭 >> 1);
+            return (p_頭 & C_そのままの目印) != 0UL ? l_長さ : (l_長さ + C_バイトあたりの塩基数 - 1) / C_バイトあたりの塩基数;
         }
 
         /// <summary>
@@ -370,15 +453,16 @@ namespace Tsugiki.IO
         /// 詰めたバイト列を塩基列に戻す
         /// </summary>
         /// <param name="p_詰め">詰めたバイト列</param>
+        /// <param name="p_開始">始まりのバイトの位置</param>
         /// <param name="p_長さ">塩基数</param>
         /// <returns></returns>
-        private static string Get_展開済み(byte[] p_詰め, int p_長さ)
+        private static string Get_展開済み(byte[] p_詰め, int p_開始, int p_長さ)
         {
-            return string.Create(p_長さ, p_詰め, static (l_文字列, l_詰め) =>
+            return string.Create(p_長さ, (p_詰め, p_開始), static (l_文字列, l_元) =>
             {
                 for (var l_文字列の位置 = 0; l_文字列の位置 < l_文字列.Length; l_文字列の位置++)
                 {
-                    l_文字列[l_文字列の位置] = C_展開表[(l_詰め[l_文字列の位置 / C_バイトあたりの塩基数] * C_バイトあたりの塩基数) + (l_文字列の位置 % C_バイトあたりの塩基数)];
+                    l_文字列[l_文字列の位置] = C_展開表[(l_元.p_詰め[l_元.p_開始 + (l_文字列の位置 / C_バイトあたりの塩基数)] * C_バイトあたりの塩基数) + (l_文字列の位置 % C_バイトあたりの塩基数)];
                 }
             });
         }

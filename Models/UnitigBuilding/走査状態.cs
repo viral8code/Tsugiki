@@ -30,7 +30,7 @@ namespace Tsugiki.Models.UnitigBuilding
         /// <summary>
         /// 訪問済み
         /// </summary>
-        private readonly HashSet<UInt128> _訪問済み = [];
+        private readonly HashSet<UInt128> _訪問済み = new(KmerComparer.S_共通);
 
         /// <summary>
         /// 訪問済み (k &gt; 64)
