@@ -638,10 +638,51 @@ namespace Tsugiki.Cores.UnitigBuilding
         internal static List<string> Get_含まれる小片を除いたunitig群(IReadOnlyList<string> p_前, List<string> p_後, int p_k長)
         {
             var l_元 = p_前.ToHashSet(StringComparer.Ordinal);
-            var l_繋いだ配列 = p_後.Where(x => !l_元.Contains(x)).SelectMany(static x => new[] { x, Util.V_逆相補(x), }).ToList();
-            List<string> l_結果 = [.. p_後.Where(x => x.Length >= SpanningReadJoiner.C_長さの倍数 * p_k長 || !l_繋いだ配列.Any(y => y.Contains(x, StringComparison.Ordinal)))];
+            var l_含まれる群 = Get_含まれる配列群([.. p_後.Where(x => x.Length < SpanningReadJoiner.C_長さの倍数 * p_k長)], p_後.Where(x => !l_元.Contains(x)).SelectMany(static x => new[] { x, Util.V_逆相補(x), }));
+            List<string> l_結果 = [.. p_後.Where(x => !l_含まれる群.Contains(x))];
             l_結果.Sort(StringComparer.Ordinal);
             return l_結果;
+        }
+
+        /// <summary>
+        /// 短い配列のうち、長い配列のどれかに丸ごと含まれるものを集める
+        /// </summary>
+        /// <remarks>
+        /// 短い配列の頭を、いちばん短いものの長さにそろえて表にし、長い配列を 1 回だけなぞる。頭が合う所だけを全長で比べる。
+        /// </remarks>
+        /// <param name="p_短い群">短い配列 (空のものは入れない)</param>
+        /// <param name="p_長い群">長い配列</param>
+        /// <returns>含まれる短い配列</returns>
+        internal static HashSet<string> Get_含まれる配列群(List<string> p_短い群, IEnumerable<string> p_長い群)
+        {
+            HashSet<string> l_含まれる群 = new(StringComparer.Ordinal);
+            if (p_短い群.Count == 0)
+            {
+                return l_含まれる群;
+            }
+
+            var l_頭の長さ = p_短い群.Min(static x => x.Length);
+            var l_頭の表 = p_短い群.Distinct(StringComparer.Ordinal).GroupBy(x => x[..l_頭の長さ], StringComparer.Ordinal).ToDictionary(static x => x.Key, static x => x.ToList(), StringComparer.Ordinal).GetAlternateLookup<ReadOnlySpan<char>>();
+            foreach (var l_長い配列 in p_長い群)
+            {
+                for (var l_位置 = 0; l_位置 + l_頭の長さ <= l_長い配列.Length; l_位置++)
+                {
+                    if (!l_頭の表.TryGetValue(l_長い配列.AsSpan(l_位置, l_頭の長さ), out var l_候補群))
+                    {
+                        continue;
+                    }
+
+                    foreach (var l_候補 in l_候補群)
+                    {
+                        if (l_長い配列.AsSpan(l_位置).StartsWith(l_候補, StringComparison.Ordinal))
+                        {
+                            _ = l_含まれる群.Add(l_候補);
+                        }
+                    }
+                }
+            }
+
+            return l_含まれる群;
         }
 
         /// <summary>

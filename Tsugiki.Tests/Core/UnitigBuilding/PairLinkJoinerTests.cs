@@ -285,6 +285,25 @@ namespace Tsugiki.Tests.Core.UnitigBuilding
             Assert.Empty(l_所);
         }
 
+        /// <summary>
+        /// 含まれる短い配列は、1 つずつ文字列で探したときと同じものになる (長さはばらばらで、頭が同じものも混ぜる)
+        /// </summary>
+        [Fact]
+        public void 含まれる配列は1つずつ探した結果と同じ()
+        {
+            string[] l_長い群 = [.. Enumerable.Range(0, 5).Select(static x => Get_乱数配列(700, 900 + x))];
+            var l_乱数 = new Random(910);
+            List<string> l_短い群 = [.. Enumerable.Range(0, 200).Select(_ => l_長い群[l_乱数.Next(5)].Substring(l_乱数.Next(600), l_乱数.Next(8, 100)))];
+            // 末尾の 1 塩基だけ違うものと、どこにもない配列
+            l_短い群.AddRange(l_短い群.Take(100).Select(static x => x[..^1] + (x[^1] == 'A' ? 'C' : 'A')).ToList());
+            l_短い群.AddRange(Enumerable.Range(0, 50).Select(static x => Get_乱数配列(60, 920 + x)));
+            l_短い群.Add(l_長い群[0][^30..]);
+            var l_正解 = l_短い群.Where(x => l_長い群.Any(y => y.Contains(x, StringComparison.Ordinal))).ToHashSet();
+            Assert.InRange(l_正解.Count, 150, 330);
+            Assert.True(l_正解.SetEquals(PairLinkJoiner.Get_含まれる配列群(l_短い群, l_長い群)));
+            Assert.Empty(PairLinkJoiner.Get_含まれる配列群([], l_長い群));
+        }
+
         #endregion
 
         #region 内部メソッド

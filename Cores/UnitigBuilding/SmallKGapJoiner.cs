@@ -70,6 +70,11 @@ namespace Tsugiki.Cores.UnitigBuilding
         public const int C_並びで探す数の上限 = 300_000;
 
         /// <summary>
+        /// 届く範囲を探すときに、分けて同時に調べる層の大きさの下限
+        /// </summary>
+        private const int C_分けて調べる層の大きさ = 1_024;
+
+        /// <summary>
         /// 先に読んでおくリードの束の大きさ
         /// </summary>
         private const int C_先に読む束の大きさ = 1_024;
@@ -152,7 +157,7 @@ namespace Tsugiki.Cores.UnitigBuilding
 
             // 25-mer でどこにも着かない端は、大きい k でも着かない
             var l_25の辿り = l_リード.Get_目印の長さの辿り(l_端群, l_残る端, 2 * p_k長);
-            var l_動く端 = l_残る端.Where(x => l_25の辿り.Get_着く端(x, C_回数の下限) is not ({ Count: 0 }, false, _)).ToHashSet();
+            var l_動く端 = Get_端ごと([.. l_残る端], p_スレッド数, x => l_25の辿り.Get_着く端(x, C_回数の下限) is ({ Count: 0 }, false, _) ? -1 : x).Where(static x => x >= 0).ToHashSet();
             Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] 行き止まりの端 {l_残る端.Count} か所の近くのリードは {l_リード.A_本数:N0} 本で、どこかに着く端は {l_動く端.Count} か所"));
             if (l_動く端.Select(static x => x >> 1).Distinct().Count() < 2)
             {
@@ -206,11 +211,11 @@ namespace Tsugiki.Cores.UnitigBuilding
                     }
                     else
                     {
-                        var l_長い配列 = l_長い群.SelectMany(x => Get_kmer群(x, l_k長)).Select(static x => x.A_正規).ToHashSet();
+                        var l_長い配列 = l_k長 == l_k群[0] ? l_リード.A_最大のkの長い配列 : l_長い群.SelectMany(x => Get_kmer群(x, l_k長)).Select(static x => x.A_正規).ToHashSet(KmerComparer.S_共通);
                         l_辿り = new 辿り(l_端群, l_長い配列, l_着いてよい端, Get_数(l_切れ端群, l_長い配列, l_k長, p_スレッド数), l_k長, 2 * p_k長);
                     }
 
-                    var l_見つかった端 = V_辿る(l_辿り, l_まだの端, l_k長, l_見つけた群);
+                    var l_見つかった端 = V_辿る(l_辿り, l_まだの端, l_k長, p_スレッド数, l_見つけた群);
                     l_まだの端.ExceptWith(l_見つかった端);
                     l_着いてよい端.ExceptWith(l_見つかった端);
                 }
@@ -274,7 +279,7 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <returns>目印</returns>
         private static HashSet<ulong> Get_端の目印(List<string> p_unitig群, List<string> p_端群)
         {
-            Dictionary<ulong, int> l_数 = [];
+            Dictionary<ulong, int> l_数 = new(KmerComparer.S_共通);
             foreach (var l_値 in p_端群.SelectMany(static x => LeftoverAssembler.Get_kmer群(x[Math.Max(0, x.Length - C_端からの上限)..], null, 0)))
             {
                 l_数[l_値] = 0;
@@ -285,7 +290,7 @@ namespace Tsugiki.Cores.UnitigBuilding
                 l_数[l_値]++;
             }
 
-            return [.. l_数.Where(static x => x.Value == 1).Select(static x => x.Key)];
+            return l_数.Where(static x => x.Value == 1).Select(static x => x.Key).ToHashSet(KmerComparer.S_共通);
         }
 
         /// <summary>
@@ -294,15 +299,21 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <param name="p_辿り">その k で辿るもの</param>
         /// <param name="p_残る端">まだ道の見つかっていない行き止まりの端</param>
         /// <param name="p_k長">辿る k 長</param>
+        /// <param name="p_スレッド数">スレッド数</param>
         /// <param name="p_繋ぎ群">決まった繋ぎ (ここに足す)</param>
         /// <returns>どこかに着く道が見つかった端 (小さい k では試さない)</returns>
-        private static HashSet<int> V_辿る(辿り p_辿り, HashSet<int> p_残る端, int p_k長, List<(PairLinkJoiner.候補 A_繋ぎ, int A_k長)> p_繋ぎ群)
+        private static HashSet<int> V_辿る(辿り p_辿り, HashSet<int> p_残る端, int p_k長, int p_スレッド数, List<(PairLinkJoiner.候補 A_繋ぎ, int A_k長)> p_繋ぎ群)
         {
             Dictionary<int, int> l_相手 = [];
             HashSet<int> l_見つかった端 = [];
-            foreach (var l_端 in p_残る端.Order())
+            int[] l_順の端群 = [.. p_残る端.Order()];
+            var l_着く先群 = Get_端ごと(l_順の端群, p_スレッド数, x =>
             {
-                var (l_着いた端, l_Isほか, _) = p_辿り.Get_着く端(l_端, C_回数の下限);
+                var (l_着く端, l_Is外, _) = p_辿り.Get_着く端(x, C_回数の下限);
+                return (l_着く端, l_Is外);
+            });
+            foreach (var (l_端, (l_着いた端, l_Isほか)) in l_順の端群.Zip(l_着く先群))
+            {
                 if (l_着いた端.Count == 0 && !l_Isほか)
                 {
                     continue;
@@ -316,15 +327,32 @@ namespace Tsugiki.Cores.UnitigBuilding
                 }
             }
 
-            foreach (var (l_端1, l_端2) in l_相手.Where(x => x.Key < x.Value && l_相手.GetValueOrDefault(x.Value, -1) == x.Key).OrderBy(static x => x.Key))
+            int[] l_互いの端群 = [.. l_相手.Where(x => x.Key < x.Value && l_相手.GetValueOrDefault(x.Value, -1) == x.Key).Select(static x => x.Key).Order()];
+            foreach (var (l_端1, l_道) in l_互いの端群.Zip(Get_端ごと(l_互いの端群, p_スレッド数, x => p_辿り.Get_道(x, l_相手[x]))))
             {
-                if (p_辿り.Get_道(l_端1, l_端2) is var (l_間, l_回数))
+                var l_端2 = l_相手[l_端1];
+                if (l_道 is var (l_間, l_回数))
                 {
                     p_繋ぎ群.Add((new PairLinkJoiner.候補(l_端1, l_端2, l_回数, 0) { A_間 = l_間, A_重なり = p_k長, }, p_k長));
                 }
             }
 
             return l_見つかった端;
+        }
+
+        /// <summary>
+        /// 端ごとの計算を複数のスレッドで流し、渡した端と同じ順に結果を返す
+        /// </summary>
+        /// <typeparam name="T">結果の型</typeparam>
+        /// <param name="p_端群">端</param>
+        /// <param name="p_スレッド数">スレッド数</param>
+        /// <param name="p_計算">端から結果を求める手段 (同時に呼ばれる)</param>
+        /// <returns>結果</returns>
+        private static T[] Get_端ごと<T>(int[] p_端群, int p_スレッド数, Func<int, T> p_計算)
+        {
+            var l_結果群 = new T[p_端群.Length];
+            _ = Parallel.For(0, p_端群.Length, new ParallelOptions { MaxDegreeOfParallelism = p_スレッド数, }, x => l_結果群[x] = p_計算(p_端群[x]));
+            return l_結果群;
         }
 
         /// <summary>
@@ -335,7 +363,7 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <param name="p_k長">k 長</param>
         /// <param name="p_スレッド数">スレッド数</param>
         /// <returns>k-mer (正規の値) → 回数</returns>
-        private static Dictionary<UInt128, int> Get_数(List<string> p_リード群, HashSet<UInt128> p_除く, int p_k長, int p_スレッド数)
+        private static 分けた回数 Get_数(List<string> p_リード群, HashSet<UInt128> p_除く, int p_k長, int p_スレッド数)
         {
             // 値で分けてから、組ごとに別のスレッドが数える
             var l_組の数 = Math.Max(1, p_スレッド数);
@@ -349,7 +377,7 @@ namespace Tsugiki.Cores.UnitigBuilding
                         var l_値 = l_kmer.A_正規;
                         if (!p_除く.Contains(l_値))
                         {
-                            l_束群[l_組][(int)(((Get_ハッシュ(l_値) >> 32) * (ulong)l_組の数) >> 32)].Add(l_値);
+                            l_束群[l_組][分けた回数.Get_組(l_値, l_組の数)].Add(l_値);
                         }
                     }
                 }
@@ -357,9 +385,9 @@ namespace Tsugiki.Cores.UnitigBuilding
             var l_表群 = new Dictionary<UInt128, int>[l_組の数];
             _ = Parallel.For(0, l_組の数, l_組 =>
             {
-                l_表群[l_組] = Get_組の数([.. l_束群.Select(x => x[l_組])], Get_ハッシュ);
+                l_表群[l_組] = Get_組の数([.. l_束群.Select(x => x[l_組])], KmerComparer.Get_ハッシュ, KmerComparer.S_共通);
             });
-            return l_表群.SelectMany(static x => x).ToDictionary();
+            return new 分けた回数(l_表群);
         }
 
         /// <summary>
@@ -368,8 +396,9 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <typeparam name="T">値の型</typeparam>
         /// <param name="p_値群">値 (同じものも出た回数だけ入る)</param>
         /// <param name="p_ハッシュ">値を散らす手段</param>
+        /// <param name="p_比較">値を比べるもの</param>
         /// <returns>値 → 回数</returns>
-        private static Dictionary<T, int> Get_組の数<T>(List<List<T>> p_値群, Func<T, ulong> p_ハッシュ) where T : notnull
+        private static Dictionary<T, int> Get_組の数<T>(List<List<T>> p_値群, Func<T, ulong> p_ハッシュ, IEqualityComparer<T> p_比較) where T : notnull
         {
             // ほとんどは 1 回しか出ない読み誤りなので、2 回以上出たかもしれないものだけを表に入れる
             var l_門の大きさ = System.Numerics.BitOperations.RoundUpToPowerOf2((ulong)Math.Max(64, 8L * p_値群.Sum(static x => (long)x.Count)));
@@ -382,7 +411,7 @@ namespace Tsugiki.Cores.UnitigBuilding
                 l_1回[l_位置 >> 6] |= l_印;
             }
 
-            Dictionary<T, int> l_表 = [];
+            Dictionary<T, int> l_表 = new(p_比較);
             foreach (var l_値 in p_値群.SelectMany(static x => x))
             {
                 var l_位置 = p_ハッシュ(l_値) & (l_門の大きさ - 1);
@@ -392,19 +421,7 @@ namespace Tsugiki.Cores.UnitigBuilding
                 }
             }
 
-            return l_表.Where(static x => x.Value >= C_別の道の回数の下限).ToDictionary();
-        }
-
-        /// <summary>
-        /// k-mer の値を散らす
-        /// </summary>
-        /// <param name="p_値">k-mer の値</param>
-        /// <returns>ハッシュ</returns>
-        private static ulong Get_ハッシュ(UInt128 p_値)
-        {
-            var l_値 = ((ulong)p_値 * 0x9E37_79B9_7F4A_7C15UL) ^ (ulong)(p_値 >> 64);
-            l_値 = (l_値 ^ (l_値 >> 30)) * 0xBF58_476D_1CE4_E5B9UL;
-            return l_値 ^ (l_値 >> 31);
+            return l_表.Where(static x => x.Value >= C_別の道の回数の下限).ToDictionary(p_比較);
         }
 
         /// <summary>
@@ -439,7 +456,39 @@ namespace Tsugiki.Cores.UnitigBuilding
         #region 内部型
 
         /// <summary>
-        /// 行き止まりの端の近くのリードを、目印を足しながら集めるもの。25-mer は、増えたリードの分だけを数え足す
+        /// k-mer の回数の表を、値で分けた組ごとに持つもの (1 つにまとめる手間とメモリを省く)
+        /// </summary>
+        /// <param name="p_表群">組ごとの、k-mer (正規の値) → 回数。k-mer は <see cref="Get_組"/> の組に入れる</param>
+        private sealed class 分けた回数(Dictionary<UInt128, int>[] p_表群)
+        {
+            #region 公開メソッド
+
+            /// <summary>
+            /// k-mer を入れる組
+            /// </summary>
+            /// <param name="p_値">k-mer (正規の値)</param>
+            /// <param name="p_組の数">組の数</param>
+            /// <returns>組の番号</returns>
+            public static int Get_組(UInt128 p_値, int p_組の数)
+            {
+                return (int)(((KmerComparer.Get_ハッシュ(p_値) >> 32) * (ulong)p_組の数) >> 32);
+            }
+
+            /// <summary>
+            /// k-mer の回数
+            /// </summary>
+            /// <param name="p_値">k-mer (正規の値)</param>
+            /// <returns>回数 (表になければ 0)</returns>
+            public int Get_回数(UInt128 p_値)
+            {
+                return p_表群[Get_組(p_値, p_表群.Length)].GetValueOrDefault(p_値);
+            }
+
+            #endregion
+        }
+
+        /// <summary>
+        /// 行き止まりの端の近くのリードを、目印を足しながら集めるもの
         /// </summary>
         private sealed class 近くのリード
         {
@@ -453,7 +502,7 @@ namespace Tsugiki.Cores.UnitigBuilding
             /// <summary>
             /// 長い unitig の 25-mer (正規の値) → 初めに出る unitig の番号と始まりの位置と、正規の値がその向きのままか
             /// </summary>
-            private readonly Dictionary<ulong, (int A_番号, int A_始め, bool A_Is順)> _長い配列 = [];
+            private readonly Dictionary<ulong, (int A_番号, int A_始め, bool A_Is順)> _長い配列 = new(KmerComparer.S_共通);
 
             /// <summary>
             /// 端が末尾になる向きの配列 (長い unitig の順)
@@ -483,7 +532,7 @@ namespace Tsugiki.Cores.UnitigBuilding
             /// <summary>
             /// もう集めた目印
             /// </summary>
-            private readonly HashSet<ulong> _目印 = [];
+            private readonly HashSet<ulong> _目印 = new(KmerComparer.S_共通);
 
             /// <summary>
             /// 次に集める目印
@@ -496,14 +545,9 @@ namespace Tsugiki.Cores.UnitigBuilding
             private readonly List<string> _リード群 = [];
 
             /// <summary>
-            /// 集めたリードの 25-mer のうち、長い unitig にないもの (数える組ごと。同じものも出た回数だけ入る)
-            /// </summary>
-            private readonly List<List<ulong>>[] _出た群;
-
-            /// <summary>
             /// 25-mer (正規の値) → 回数。リードが増えたら作り直す
             /// </summary>
-            private Dictionary<UInt128, int>? _数;
+            private 分けた回数? _数;
 
             #endregion
 
@@ -513,6 +557,11 @@ namespace Tsugiki.Cores.UnitigBuilding
             /// 集めたリードの数
             /// </summary>
             public int A_本数 => this._リード群.Count;
+
+            /// <summary>
+            /// いちばん大きい k の、長い unitig の k-mer (正規の値)
+            /// </summary>
+            public HashSet<UInt128> A_最大のkの長い配列 => this._最大のkの長い配列;
 
             #endregion
 
@@ -533,17 +582,27 @@ namespace Tsugiki.Cores.UnitigBuilding
                 this._対群 = p_対群;
                 this._スレッド数 = p_スレッド数;
                 this._端群 = p_端群;
-                this._最大のkの長い配列 = [];
-                for (var l_番号 = 0; l_番号 < p_端群.Count; l_番号 += 2)
-                {
-                    this._最大のkの長い配列.UnionWith(Get_kmer群(p_端群[l_番号], p_最大のk長).Select(static x => x.A_正規));
-                    foreach (var (l_値, l_末尾, l_Is順) in Get_目印の長さのkmer群(p_端群[l_番号]))
+                this._最大のkの長い配列 = new(KmerComparer.S_共通);
+                // 2 つの表は別々に作れるので、同時に作る
+                Parallel.Invoke(
+                    () =>
                     {
-                        _ = this._長い配列.TryAdd(l_値, (l_番号, l_末尾 - C_目印の長さ, l_Is順));
-                    }
-                }
+                        for (var l_番号 = 0; l_番号 < p_端群.Count; l_番号 += 2)
+                        {
+                            this._最大のkの長い配列.UnionWith(Get_kmer群(p_端群[l_番号], p_最大のk長).Select(static x => x.A_正規));
+                        }
+                    },
+                    () =>
+                    {
+                        for (var l_番号 = 0; l_番号 < p_端群.Count; l_番号 += 2)
+                        {
+                            foreach (var (l_値, l_末尾, l_Is順) in Get_目印の長さのkmer群(p_端群[l_番号]))
+                            {
+                                _ = this._長い配列.TryAdd(l_値, (l_番号, l_末尾 - C_目印の長さ, l_Is順));
+                            }
+                        }
+                    });
 
-                this._出た群 = [.. Enumerable.Range(0, p_スレッド数).Select(static _ => new List<List<ulong>>())];
             }
 
             #endregion
@@ -596,7 +655,6 @@ namespace Tsugiki.Cores.UnitigBuilding
 
                 if (l_束群.Any(static x => x.Count > 0))
                 {
-                    this.V_数え足す(l_束群);
                     this._リード群.AddRange(l_束群.SelectMany(static x => x));
                     this._数 = null;
                 }
@@ -615,7 +673,19 @@ namespace Tsugiki.Cores.UnitigBuilding
             public bool V_足す_目印(List<string> p_端群, HashSet<int> p_端, HashSet<int> p_着いてよい端, int p_頭の近く)
             {
                 var l_辿り = this.Get_目印の長さの辿り(p_端群, p_着いてよい端, p_頭の近く);
-                this._新しい目印 = [.. p_端.SelectMany(x => l_辿り.Get_着く端(x, C_別の道の回数の下限).A_辿った群).Select(static x => (ulong)x.A_正規).Where(x => !this._目印.Contains(x))];
+                HashSet<ulong> l_足す群 = new(KmerComparer.S_共通);
+                _ = Get_端ごと([.. p_端], this._スレッド数, l_端 =>
+                {
+                    // 辿った k-mer は多いので、端ごとに残さず、その場で 1 つの集合に合わせる
+                    var l_新しい群 = l_辿り.Get_着く端(l_端, C_別の道の回数の下限).A_辿った群.Select(static x => (ulong)x.A_正規).Where(x => !this._目印.Contains(x)).ToList();
+                    lock (l_足す群)
+                    {
+                        l_足す群.UnionWith(l_新しい群);
+                    }
+
+                    return true;
+                });
+                this._新しい目印 = l_足す群;
                 return this._新しい目印.Count > 0;
             }
 
@@ -628,7 +698,7 @@ namespace Tsugiki.Cores.UnitigBuilding
             /// <returns>辿るもの</returns>
             public 辿り Get_目印の長さの辿り(List<string> p_端群, HashSet<int> p_着いてよい端, int p_頭の近く)
             {
-                this._長い25 ??= [.. this._長い配列.Keys.Select(static x => (UInt128)x)];
+                this._長い25 ??= this._長い配列.Keys.Select(static x => (UInt128)x).ToHashSet(KmerComparer.S_共通);
                 return new 辿り(p_端群, this._長い25, p_着いてよい端, this.Get_数(), C_目印の長さ, p_頭の近く);
             }
 
@@ -646,8 +716,14 @@ namespace Tsugiki.Cores.UnitigBuilding
             public List<string> Get_届く切れ端群(List<string> p_端群, HashSet<int> p_端)
             {
                 var l_数 = this.Get_数();
+                // 届いた 25-mer と見た並びは、25-mer の値で組に分けて持ち、組ごとに別のスレッドが足す
+                var l_届く群 = Enumerable.Range(0, this._スレッド数).Select(static _ => new HashSet<ulong>(KmerComparer.S_共通)).ToArray();
                 // 端の配列の中から始まる k-mer のために、端の手前の 25-mer も入れる
-                var l_届く群 = p_端.SelectMany(x => LeftoverAssembler.Get_kmer群(p_端群[x][^Math.Min(p_端群[x].Length, 2 * this._最大のk長)..], null, 0)).ToHashSet();
+                foreach (var l_値 in p_端.SelectMany(x => LeftoverAssembler.Get_kmer群(p_端群[x][^Math.Min(p_端群[x].Length, 2 * this._最大のk長)..], null, 0)))
+                {
+                    _ = l_届く群[分けた回数.Get_組(l_値, this._スレッド数)].Add(l_値);
+                }
+
                 if (!Is届いた(this._最大のk長))
                 {
                     _ = Is届いた(C_目印の長さ);
@@ -662,7 +738,7 @@ namespace Tsugiki.Cores.UnitigBuilding
                         var (l_始め, l_終わり) = (0, 0);
                         foreach (var (l_値, l_末尾, _) in Get_目印の長さのkmer群(l_リード))
                         {
-                            if (!l_届く群.Contains(l_値))
+                            if (!l_届く群[分けた回数.Get_組(l_値, this._スレッド数)].Contains(l_値))
                             {
                                 continue;
                             }
@@ -693,35 +769,71 @@ namespace Tsugiki.Cores.UnitigBuilding
                 bool Is届いた(int p_並びの長さ)
                 {
                     var l_Is並びで見る = p_並びの長さ > C_目印の長さ;
+                    var l_見た群 = Enumerable.Range(0, this._スレッド数).Select(static _ => new HashSet<両向きのkmer>(KmerComparer.S_共通)).ToArray();
                     List<両向きのkmer> l_今 = [.. p_端.Order().Select(x => Get_kmer群(p_端群[x][^p_並びの長さ..], p_並びの長さ).First())];
-                    HashSet<両向きのkmer> l_見た = [.. l_今];
+                    foreach (var l_始め in l_今)
+                    {
+                        _ = l_見た群[分けた回数.Get_組(Get_最後の目印(l_始め, p_並びの長さ), this._スレッド数)].Add(l_始め);
+                    }
+
                     for (var l_歩数 = 0; l_歩数 <= C_長さの上限 && l_今.Count > 0; l_歩数++)
                     {
-                        List<両向きのkmer> l_次の層 = [];
-                        foreach (var l_次 in l_今.SelectMany(x => Enumerable.Range(0, 4).Select(y => x.Get_次(y, p_並びの長さ))))
+                        // 小さい層は 1 本で調べる
+                        var l_分ける数 = l_今.Count < C_分けて調べる層の大きさ ? 1 : this._スレッド数;
+                        var l_候補群 = new List<(両向きのkmer A_並び, ulong A_値)>[l_分ける数][];
+                        _ = Parallel.For(0, l_分ける数, x => l_候補群[x] = Get_次の候補群(l_今, (int)((long)l_今.Count * x / l_分ける数), (int)((long)l_今.Count * (x + 1) / l_分ける数)));
+                        var l_次の層群 = new List<両向きのkmer>[this._スレッド数];
+                        _ = Parallel.For(0, this._スレッド数, new ParallelOptions { MaxDegreeOfParallelism = l_分ける数, }, l_組 => l_次の層群[l_組] = Get_足した並び(l_候補群.SelectMany(x => x[l_組]), l_組));
+                        if (l_Is並びで見る && l_見た群.Sum(static x => x.Count) > C_並びで探す数の上限)
                         {
-                            var l_値 = Get_最後の目印(l_次, p_並びの長さ);
-                            if ((!l_数.ContainsKey(l_値) && !this._長い配列.ContainsKey(l_値)) || !l_見た.Add(l_次))
+                            return false;
+                        }
+
+                        l_今 = [.. l_次の層群.SelectMany(static x => x)];
+                    }
+
+                    return true;
+
+                    // 層の一部から 1 塩基先の並びのうち、最後の 25-mer がリードか長い unitig にあるものを、入れる組ごとに分ける
+                    List<(両向きのkmer A_並び, ulong A_値)>[] Get_次の候補群(List<両向きのkmer> p_層, int p_始め, int p_終わり)
+                    {
+                        var l_候補 = Enumerable.Range(0, this._スレッド数).Select(static _ => new List<(両向きのkmer, ulong)>()).ToArray();
+                        for (var l_番 = p_始め; l_番 < p_終わり; l_番++)
+                        {
+                            for (var l_塩基 = 0; l_塩基 < 4; l_塩基++)
+                            {
+                                var l_次 = p_層[l_番].Get_次(l_塩基, p_並びの長さ);
+                                var l_値 = Get_最後の目印(l_次, p_並びの長さ);
+                                if (l_数.Get_回数(l_値) > 0 || this._長い配列.ContainsKey(l_値))
+                                {
+                                    l_候補[分けた回数.Get_組(l_値, this._スレッド数)].Add((l_次, l_値));
+                                }
+                            }
+                        }
+
+                        return l_候補;
+                    }
+
+                    // まだ見ていない並びを足し、その先へ進むものを返す
+                    List<両向きのkmer> Get_足した並び(IEnumerable<(両向きのkmer A_並び, ulong A_値)> p_候補群, int p_組)
+                    {
+                        List<両向きのkmer> l_次の層 = [];
+                        foreach (var (l_次, l_値) in p_候補群)
+                        {
+                            if (!l_見た群[p_組].Add(l_次))
                             {
                                 continue;
                             }
 
-                            _ = l_届く群.Add(l_値);
+                            _ = l_届く群[p_組].Add(l_値);
                             if (!l_Is並びで見る || !this._最大のkの長い配列.Contains(l_次.A_正規))
                             {
                                 l_次の層.Add(l_次);
                             }
                         }
 
-                        if (l_Is並びで見る && l_見た.Count > C_並びで探す数の上限)
-                        {
-                            return false;
-                        }
-
-                        l_今 = l_次の層;
+                        return l_次の層;
                     }
-
-                    return true;
                 }
             }
 
@@ -792,42 +904,35 @@ namespace Tsugiki.Cores.UnitigBuilding
             }
 
             /// <summary>
-            /// 増えたリードの 25-mer を、数える組に分けて足す
-            /// </summary>
-            /// <param name="p_束群">増えたリード (スレッドごと)</param>
-            private void V_数え足す(List<string>[] p_束群)
-            {
-                var l_分けた群 = p_束群.Select(_ => Enumerable.Range(0, this._スレッド数).Select(static _ => new List<ulong>()).ToArray()).ToArray();
-                _ = Parallel.For(0, p_束群.Length, l_束 =>
-                {
-                    foreach (var (l_値, _, _) in p_束群[l_束].SelectMany(Get_目印の長さのkmer群))
-                    {
-                        if (!this._長い配列.ContainsKey(l_値))
-                        {
-                            l_分けた群[l_束][(int)(((Get_ハッシュ(l_値) >> 32) * (ulong)this._スレッド数) >> 32)].Add(l_値);
-                        }
-                    }
-                });
-                for (var l_組 = 0; l_組 < this._スレッド数; l_組++)
-                {
-                    this._出た群[l_組].AddRange(l_分けた群.Select(x => x[l_組]));
-                }
-            }
-
-            /// <summary>
             /// 25-mer の回数の表 (2 回以上のものだけ)
             /// </summary>
             /// <returns>25-mer (正規の値) → 回数</returns>
-            private Dictionary<UInt128, int> Get_数()
+            private 分けた回数 Get_数()
             {
-                if (this._数 is null)
-                {
-                    var l_表群 = new List<KeyValuePair<UInt128, int>>[this._スレッド数];
-                    _ = Parallel.For(0, this._スレッド数, l_組 => l_表群[l_組] = [.. Get_組の数(this._出た群[l_組], static x => Get_ハッシュ(x)).Select(static x => KeyValuePair.Create((UInt128)x.Key, x.Value))]);
-                    this._数 = l_表群.SelectMany(static x => x).ToDictionary();
-                }
-
+                // 出た 25-mer を全部並べたものは大きいので、残さずに、リードが増えるたびに数え直す
+                this._数 ??= new 分けた回数(Get_表群());
                 return this._数;
+
+                Dictionary<UInt128, int>[] Get_表群()
+                {
+                    var l_分けた群 = Enumerable.Range(0, this._スレッド数).Select(_ => Enumerable.Range(0, this._スレッド数).Select(static _ => new List<ulong>()).ToArray()).ToArray();
+                    _ = Parallel.For(0, this._スレッド数, l_番目 =>
+                    {
+                        for (var l_番 = l_番目; l_番 < this._リード群.Count; l_番 += this._スレッド数)
+                        {
+                            foreach (var (l_値, _, _) in Get_目印の長さのkmer群(this._リード群[l_番]))
+                            {
+                                if (!this._長い配列.ContainsKey(l_値))
+                                {
+                                    l_分けた群[l_番目][分けた回数.Get_組(l_値, this._スレッド数)].Add(l_値);
+                                }
+                            }
+                        }
+                    });
+                    var l_表群 = new Dictionary<UInt128, int>[this._スレッド数];
+                    _ = Parallel.For(0, this._スレッド数, l_組 => l_表群[l_組] = Get_組の数([.. l_分けた群.Select(x => x[l_組])], static x => KmerComparer.Get_ハッシュ(x), KmerComparer.S_共通).ToDictionary(static x => (UInt128)x.Key, static x => x.Value, KmerComparer.S_共通));
+                    return l_表群;
+                }
             }
 
             /// <summary>
@@ -884,17 +989,17 @@ namespace Tsugiki.Cores.UnitigBuilding
             /// <summary>
             /// リードの k-mer のうち、長い unitig にないもの (正規の値) → 回数
             /// </summary>
-            private readonly Dictionary<UInt128, int> _数;
+            private readonly 分けた回数 _数;
 
             /// <summary>
             /// 外から入ったときに最初に着く k-mer → 端 (2 つの端で同じなら -1)
             /// </summary>
-            private readonly Dictionary<両向きのkmer, int> _頭 = [];
+            private readonly Dictionary<両向きのkmer, int> _頭 = new(KmerComparer.S_共通);
 
             /// <summary>
             /// 端の近くの k-mer (正規の値) → 端
             /// </summary>
-            private readonly Dictionary<UInt128, int> _頭の近く = [];
+            private readonly Dictionary<UInt128, int> _頭の近く = new(KmerComparer.S_共通);
 
             #endregion
 
@@ -909,7 +1014,7 @@ namespace Tsugiki.Cores.UnitigBuilding
             /// <param name="p_数">近くのリードの k-mer のうち、長い unitig にないもの (正規の値) → 回数</param>
             /// <param name="p_k長">辿る k 長</param>
             /// <param name="p_頭の近く">端の近くとみる長さ (塩基)</param>
-            public 辿り(List<string> p_端群, HashSet<UInt128> p_長い配列, HashSet<int> p_残る端, Dictionary<UInt128, int> p_数, int p_k長, int p_頭の近く)
+            public 辿り(List<string> p_端群, HashSet<UInt128> p_長い配列, HashSet<int> p_残る端, 分けた回数 p_数, int p_k長, int p_頭の近く)
             {
                 this._k長 = p_k長;
                 this._端群 = p_端群;
@@ -944,7 +1049,7 @@ namespace Tsugiki.Cores.UnitigBuilding
                 HashSet<int> l_着いた端 = [];
                 HashSet<int> l_近くに入った端 = [];
                 var l_始め = this.Get_末尾のkmer(p_端);
-                HashSet<両向きのkmer> l_見た = [l_始め];
+                HashSet<両向きのkmer> l_見た = new(KmerComparer.S_共通) { l_始め, };
                 List<両向きのkmer> l_今 = [l_始め];
                 var l_Isほか = false;
                 for (var l_歩数 = 0; l_歩数 <= C_長さの上限 && l_今.Count > 0 && !l_Isほか; l_歩数++)
@@ -954,7 +1059,7 @@ namespace Tsugiki.Cores.UnitigBuilding
                     {
                         if (!this._長い配列.Contains(l_次.A_正規))
                         {
-                            if (this._数.GetValueOrDefault(l_次.A_正規) >= p_下限 && l_見た.Add(l_次))
+                            if (this._数.Get_回数(l_次.A_正規) >= p_下限 && l_見た.Add(l_次))
                             {
                                 l_次の層.Add(l_次);
                             }
@@ -991,14 +1096,14 @@ namespace Tsugiki.Cores.UnitigBuilding
             {
                 var (l_始め, l_終わり) = (this.Get_末尾のkmer(p_端1), this.Get_頭のkmer(p_端2));
                 var (l_道, _) = PairLinkJoiner.Get_ただ1つの道(l_始め, l_終わり, x => Get_隣(x, true), x => Get_隣(x, false), static _ => 1, C_長さの上限);
-                return l_道 is null ? null : (string.Concat(l_道.Append(l_終わり).Select(static x => Consts.塩基文字[x.A_末尾])), l_道.Select(x => this._数[x.A_正規]).DefaultIfEmpty(C_回数の下限).Min());
+                return l_道 is null ? null : (string.Concat(l_道.Append(l_終わり).Select(static x => Consts.塩基文字[x.A_末尾])), l_道.Select(x => this._数.Get_回数(x.A_正規)).DefaultIfEmpty(C_回数の下限).Min());
 
                 IEnumerable<両向きのkmer> Get_隣(両向きのkmer p_kmer, bool p_Is後ろ)
                 {
                     for (var l_塩基 = 0; l_塩基 < 4; l_塩基++)
                     {
                         var l_隣 = p_Is後ろ ? p_kmer.Get_次(l_塩基, this._k長) : p_kmer.Get_前(l_塩基, this._k長);
-                        if (l_隣 == (p_Is後ろ ? l_終わり : l_始め) || this._数.GetValueOrDefault(l_隣.A_正規) >= C_別の道の回数の下限)
+                        if (l_隣 == (p_Is後ろ ? l_終わり : l_始め) || this._数.Get_回数(l_隣.A_正規) >= C_別の道の回数の下限)
                         {
                             yield return l_隣;
                         }

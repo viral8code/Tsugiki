@@ -127,6 +127,24 @@ namespace Tsugiki.Tests.Core.UnitigBuilding
         }
 
         /// <summary>
+        /// 隙間がいくつもあるとき、スレッド数を変えても、繋いだ配列も繋いだ所の順も変わらない
+        /// </summary>
+        [Fact]
+        public void スレッド数を変えても同じ結果になる()
+        {
+            // 400 塩基ごとに 20 塩基ずつ抜いた 30 本。8 本おきにリードのない境を置き、いくつかの塊に分ける
+            var l_ゲノム = Get_乱数配列(12_000, 30);
+            string[] l_前 = [.. Enumerable.Range(0, 30).Select(x => l_ゲノム.Substring(x * 400, 380))];
+            List<リードの対> l_対群 = [.. Enumerable.Range(0, 4).SelectMany(x => Get_対群(l_ゲノム.Substring(x * 3_200, Math.Min(3_180, l_ゲノム.Length - (x * 3_200))), 5, 1))];
+            var l_1本 = Get_結果(l_前, l_対群, out var l_1本の所, 1);
+            var l_8本 = Get_結果(l_前, l_対群, out var l_8本の所, 8);
+            Assert.Equal(4, l_1本.Count);
+            Assert.Equal(26, l_1本の所.Count);
+            Assert.Equal(l_1本, l_8本);
+            Assert.Equal(l_1本の所, l_8本の所);
+        }
+
+        /// <summary>
         /// 端の近くの目印に当たらず、間の真ん中だけに乗るリードも集めて繋ぐ
         /// </summary>
         [Fact]
@@ -193,10 +211,11 @@ namespace Tsugiki.Tests.Core.UnitigBuilding
         /// <param name="p_unitig群">unitig 群</param>
         /// <param name="p_対群">リードの対</param>
         /// <param name="p_所">繋いだ所</param>
+        /// <param name="p_スレッド数">スレッド数</param>
         /// <returns>unitig 群</returns>
-        private static List<string> Get_結果(string[] p_unitig群, List<リードの対> p_対群, out List<string> p_所)
+        private static List<string> Get_結果(string[] p_unitig群, List<リードの対> p_対群, out List<string> p_所, int p_スレッド数 = 2)
         {
-            return SmallKGapJoiner.Get_繋いだunitig群([.. p_unitig群], C_k長, p_対群, static x => [.. x.Select(static _ => 100D)], 2, out p_所);
+            return SmallKGapJoiner.Get_繋いだunitig群([.. p_unitig群], C_k長, p_対群, static x => [.. x.Select(static _ => 100D)], p_スレッド数, out p_所);
         }
 
         /// <summary>
