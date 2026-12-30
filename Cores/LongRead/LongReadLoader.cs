@@ -51,6 +51,21 @@ namespace Tsugiki.Cores.LongRead
         public const string C_アダプター = "CGTTCAGTTACGTATTGCT";
 
         /// <summary>
+        /// rapid の調製 (転移酵素) でリードの先頭に付くアダプターの末尾 (バーコードはこの外側にある)
+        /// </summary>
+        public const string C_rapidのアダプター = "CGTGAAACGCTTTCGCGTTTTTCGTGCGCCGCTTCA";
+
+        /// <summary>
+        /// rapid のアダプターを探す、リードの端からの長さ (バーコードの外側に別の余りが付くことがあるので、長めにとる)
+        /// </summary>
+        private const int C_rapidのアダプターを探す長さ = 250;
+
+        /// <summary>
+        /// rapid のアダプターとみなす編集距離の上限
+        /// </summary>
+        private const int C_rapidのアダプターの違いの上限 = 7;
+
+        /// <summary>
         /// アダプターを探す、リードの端からの長さ
         /// </summary>
         private const int C_アダプターを探す長さ = 150;
@@ -110,10 +125,33 @@ namespace Tsugiki.Cores.LongRead
         /// <returns>落とした配列</returns>
         public static string Get_アダプターを除いた配列(string p_配列)
         {
-            var l_から = Get_アダプターの終わり(p_配列.AsSpan(0, Math.Min(C_アダプターを探す長さ, p_配列.Length)), C_アダプター) ?? 0;
-            var l_尾の長さ = Math.Min(C_アダプターを探す長さ, p_配列.Length - l_から);
+            return Get_両端を落とした配列(p_配列, C_アダプター, C_アダプターを探す長さ, C_アダプターの違いの上限);
+        }
+
+        /// <summary>
+        /// 両端に残った rapid のアダプターを、外側のバーコードごと落とした配列
+        /// </summary>
+        /// <param name="p_配列">リードの配列</param>
+        /// <returns>落とした配列 (なければ元のまま)</returns>
+        public static string Get_rapidのアダプターを除いた配列(string p_配列)
+        {
+            return Get_両端を落とした配列(p_配列, C_rapidのアダプター, C_rapidのアダプターを探す長さ, C_rapidのアダプターの違いの上限);
+        }
+
+        /// <summary>
+        /// 先頭ではアダプターの終わりまで、末尾ではアダプターの逆相補の始まりから落とした配列
+        /// </summary>
+        /// <param name="p_配列">リードの配列</param>
+        /// <param name="p_アダプター">アダプター</param>
+        /// <param name="p_探す長さ">端から探す長さ</param>
+        /// <param name="p_違いの上限">編集距離の上限</param>
+        /// <returns>落とした配列 (なければ元のまま)</returns>
+        private static string Get_両端を落とした配列(string p_配列, string p_アダプター, int p_探す長さ, int p_違いの上限)
+        {
+            var l_から = Get_アダプターの終わり(p_配列.AsSpan(0, Math.Min(p_探す長さ, p_配列.Length)), p_アダプター, p_違いの上限) ?? 0;
+            var l_尾の長さ = Math.Min(p_探す長さ, p_配列.Length - l_から);
             var l_尾 = LongSequence.Get_文字列(LongSequence.Get_逆相補(LongSequence.Get_符号列(p_配列[^l_尾の長さ..])));
-            var l_まで = p_配列.Length - (Get_アダプターの終わり(l_尾, C_アダプター) ?? 0);
+            var l_まで = p_配列.Length - (Get_アダプターの終わり(l_尾, p_アダプター, p_違いの上限) ?? 0);
             return l_から == 0 && l_まで == p_配列.Length ? p_配列 : p_配列[l_から..l_まで];
         }
 
@@ -122,8 +160,9 @@ namespace Tsugiki.Cores.LongRead
         /// </summary>
         /// <param name="p_窓">探す範囲</param>
         /// <param name="p_アダプター">アダプター</param>
+        /// <param name="p_違いの上限">編集距離の上限</param>
         /// <returns>終わりの位置、当たらなければ null</returns>
-        private static int? Get_アダプターの終わり(ReadOnlySpan<char> p_窓, string p_アダプター)
+        private static int? Get_アダプターの終わり(ReadOnlySpan<char> p_窓, string p_アダプター, int p_違いの上限)
         {
             // 窓のどこからでも始められる編集距離 (行がアダプター、列が窓)
             var l_列 = new int[p_アダプター.Length + 1];
@@ -132,7 +171,7 @@ namespace Tsugiki.Cores.LongRead
                 l_列[l_i] = l_i;
             }
 
-            var l_最良 = C_アダプターの違いの上限 + 1;
+            var l_最良 = p_違いの上限 + 1;
             var l_終わり = 0;
             for (var l_j = 0; l_j < p_窓.Length; l_j++)
             {
@@ -151,7 +190,7 @@ namespace Tsugiki.Cores.LongRead
                 }
             }
 
-            return l_最良 <= C_アダプターの違いの上限 ? l_終わり : null;
+            return l_最良 <= p_違いの上限 ? l_終わり : null;
         }
 
         /// <summary>
@@ -215,11 +254,14 @@ namespace Tsugiki.Cores.LongRead
 
             var l_リード群 = p_帯群.Select(static _ => new List<byte[]>()).ToArray();
             var l_位置 = 0;
+            var l_rapidの数 = 0;
             foreach (var (_, l_配列, _) in Get_レコード群(p_パス))
             {
                 if (l_使う帯[l_位置++] is >= 0 and var l_帯)
                 {
-                    l_リード群[l_帯].Add(LongSequence.Get_符号列(Get_アダプターを除いた配列(l_配列)));
+                    var l_除いた = Get_rapidのアダプターを除いた配列(l_配列);
+                    l_rapidの数 += l_除いた.Length < l_配列.Length ? 1 : 0;
+                    l_リード群[l_帯].Add(LongSequence.Get_符号列(Get_アダプターを除いた配列(l_除いた)));
                 }
             }
 
@@ -230,6 +272,11 @@ namespace Tsugiki.Cores.LongRead
                 l_群[l_帯] = (l_リード群[l_帯], l_候補群[l_帯].Count, l_総塩基数 == 0 ? 1D : (double)l_使う塩基数[l_帯] / l_総塩基数);
                 var l_長さの範囲 = p_帯群[l_帯].A_上限 == int.MaxValue ? FormattableString.Invariant($"{p_帯群[l_帯].A_下限} bp 以上") : FormattableString.Invariant($"{p_帯群[l_帯].A_下限}〜{p_帯群[l_帯].A_上限} bp");
                 Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] 長いリード {l_総数:N0} 本のうち、長さ {l_長さの範囲}・平均品質 {C_平均品質の下限} 以上は {l_候補群[l_帯].Count:N0} 本 ({l_総塩基数 / 1e6:F0} Mb)、使うのは {l_リード群[l_帯].Count:N0} 本 ({l_使う塩基数[l_帯] / 1e6:F0} Mb)"));
+            }
+
+            if (l_rapidの数 > 0)
+            {
+                Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] 使うリード {l_リード群.Sum(static x => x.Count):N0} 本のうち {l_rapidの数:N0} 本の端から、rapid のアダプターを落とした"));
             }
 
             return (l_総数, l_群);

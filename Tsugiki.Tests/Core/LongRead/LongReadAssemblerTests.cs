@@ -157,6 +157,18 @@ namespace Tsugiki.Tests.Core.LongRead
         }
 
         [Fact]
+        public void 両端に残ったrapidのアダプターはバーコードごと落とす()
+        {
+            var l_本体 = Get_乱数の配列(2000, 9);
+            var l_バーコード = Get_乱数の配列(90, 12);
+            var l_違いのあるアダプター = LongReadLoader.C_rapidのアダプター.Remove(10, 1).Insert(20, "A");
+
+            Assert.Equal(l_本体, LongReadLoader.Get_rapidのアダプターを除いた配列(l_バーコード + LongReadLoader.C_rapidのアダプター + l_本体));
+            Assert.Equal(l_本体, LongReadLoader.Get_rapidのアダプターを除いた配列(l_バーコード + l_違いのあるアダプター + l_本体 + Get_逆相補(l_バーコード + LongReadLoader.C_rapidのアダプター)));
+            Assert.Equal(l_本体, LongReadLoader.Get_rapidのアダプターを除いた配列(l_本体));
+        }
+
+        [Fact]
         public void 端の集まりが2か所にあって絞れない環は環状と決めない()
         {
             var l_順 = new long[20000];
@@ -211,6 +223,30 @@ namespace Tsugiki.Tests.Core.LongRead
             Assert.Equal(1, l_少数側.A_少数側!.A_親番号);
             Assert.InRange(l_少数側.A_少数側.A_割合, (double)p_少ない本数 / (p_多い本数 + p_少ない本数) - 0.1D, (double)p_少ない本数 / (p_多い本数 + p_少ない本数) + 0.1D);
             Assert.Equal(1, l_本体.A_少数側の数);
+        }
+
+        [Fact]
+        public void 途中の抜けた株が混ざっても渡した種は切れずに組み上がる()
+        {
+            var l_全長 = Get_乱数の配列(20000, 31);
+            var l_抜け = l_全長[..8000] + l_全長[12000..];
+            var l_乱数 = new Random(32);
+            List<byte[]> l_リード群 = [];
+            foreach (var (l_ゲノム, l_本数) in new[] { (l_全長, 120), (l_抜け, 80) })
+            {
+                for (var l_番 = 0; l_番 < l_本数; l_番++)
+                {
+                    var l_長さ = l_乱数.Next(2000, 6000);
+                    var l_片 = l_ゲノム.Substring(l_乱数.Next(l_ゲノム.Length - l_長さ), l_長さ);
+                    l_リード群.Add(Get_リード(l_乱数.Next(2) == 0 ? l_片 : Get_逆相補(l_片), l_乱数));
+                }
+            }
+
+            var l_結果 = LongReadAssembler.Get_組み上げた配列群(new LongReadSet(l_リード群, 2), 1000, null, (LongSequence.Get_符号列(l_全長), false));
+
+            Assert.NotNull(l_結果);
+            // 両端の数百塩基は、当たるリードが少ないので短くなることがある
+            Assert.InRange(l_結果[0].A_配列.Length, l_全長.Length - 1000, l_全長.Length + 60);
         }
 
         [Fact]

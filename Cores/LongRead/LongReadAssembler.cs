@@ -94,6 +94,11 @@ namespace Tsugiki.Cores.LongRead
         private const int C_組み直しの上限 = 3;
 
         /// <summary>
+        /// 組み直して本体が途切れたとみなす、組み直した最長の配列の、前の本体に対する長さの割合 (これより短いとき)
+        /// </summary>
+        private const double C_途切れたとみなす割合 = 0.8D;
+
+        /// <summary>
         /// 2 回目より後の組み直しをするのに要る、ブロックの違いの数 (残った数か所の違いで組み直すと、かえって切れることがある)
         /// </summary>
         private const int C_組み直しを続ける違いの下限 = 10;
@@ -207,7 +212,7 @@ namespace Tsugiki.Cores.LongRead
                 Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] 株が混ざっているとみて、少ない方の株のリード {l_少数.Count:N0} 本を外して組み直す (違い {l_ブロック群.Sum(static x => x.A_位置群.Length):N0} か所、ブロック {l_ブロック群.Count})"));
                 int[] l_残す番号群 = [.. l_番号群.Where((_, x) => !l_少数.Contains(x))];
                 var l_残す集まり = p_集まり.Get_一部(l_残す番号群);
-                var l_組み直した = Get_組み上げた配列群(l_残す集まり);
+                var l_組み直した = Get_途切れずに組み直した配列群(l_残す集まり, l_結果[0]);
                 if (!Is配列が残る(l_使う集まり, l_結果, l_組み直した, l_少数, out var l_無くなる配列群))
                 {
                     // 深さの少ない別の種の配列に違いが見つかると、少ないリードを外しただけでその配列が組めなくなることがある
@@ -335,41 +340,75 @@ namespace Tsugiki.Cores.LongRead
         }
 
         /// <summary>
+        /// 少ない株のリードを外して組み直す。本体が途切れたら、前の本体を最初の種にする
+        /// </summary>
+        /// <remarks>
+        /// 途中の抜けた株が混ざっていると、抜けた所の端でリードの続き方が割れ、延長がそこで止まる。
+        /// 前の本体は、その所をまたぐリードを種にして組めていたので、残ったリードで磨き直して使う。
+        /// </remarks>
+        /// <param name="p_残す集まり">残したリード</param>
+        /// <param name="p_前の本体">組み直す前の本体</param>
+        /// <returns>形と相対深さを決めた配列</returns>
+        private static List<形を決めた配列> Get_途切れずに組み直した配列群(LongReadSet p_残す集まり, 形を決めた配列 p_前の本体)
+        {
+            var l_組み直した = Get_組み上げた配列群(p_残す集まり);
+            var l_最長 = l_組み直した.Select(static x => x.A_配列.Length).DefaultIfEmpty().Max();
+            if (l_最長 >= C_途切れたとみなす割合 * p_前の本体.A_配列.Length)
+            {
+                return l_組み直した;
+            }
+
+            Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] 組み直すと本体が途切れる (最長 {p_前の本体.A_配列.Length:N0} → {l_最長:N0} bp) ので、前の本体を種にして組み直す"));
+            // 形を決められなかった環も、1 周の配列のまま持っている
+            var l_種 = (LongSequence.Get_符号列(p_前の本体.A_配列), p_前の本体.A_形 is 配列の形.環状 or 配列の形.保留);
+            var l_種から = Get_組み上げた配列群(p_残す集まり, C_配列の長さの下限, null, l_種) ?? [];
+            return l_種から.Any(x => x.A_配列.Length > l_最長) ? l_種から : l_組み直した;
+        }
+
+        /// <summary>
         /// リードから配列を組み上げる。別々の分子の継ぎ目が多ければ、途中でやめる
         /// </summary>
         /// <param name="p_集まり">リード</param>
         /// <param name="p_長さの下限">作る配列の長さの下限</param>
         /// <param name="p_継ぎ目群">見つけた継ぎ目の前後の配列を足す先 (null なら集めず、途中でもやめない)</param>
+        /// <param name="p_最初の種">最初に使う、延ばし終えた配列と、環か (null ならリードから選ぶ)</param>
         /// <returns>形と相対深さを決めた配列、途中でやめたら null</returns>
-        private static List<形を決めた配列>? Get_組み上げた配列群(LongReadSet p_集まり, int p_長さの下限, List<byte[]>? p_継ぎ目群)
+        internal static List<形を決めた配列>? Get_組み上げた配列群(LongReadSet p_集まり, int p_長さの下限, List<byte[]>? p_継ぎ目群, (byte[] A_配列, bool A_Is環)? p_最初の種 = null)
         {
             var l_extender = new ContigExtender(p_集まり);
             var l_説明済み = new bool[p_集まり.A_リード群.Count];
             List<(形を決めた配列 A_配列, double A_深さ)> l_結果 = [];
             for (var l_試行 = 0; l_試行 < C_種の試行の上限 && l_結果.Count < C_配列の数の上限; l_試行++)
             {
-                if (Get_種の番号(p_集まり, l_説明済み) is not { } l_種の番号)
-                {
-                    break;
-                }
-
-                l_説明済み[l_種の番号] = true;
-                if (Get_支持される区間(p_集まり, l_種の番号, p_長さの下限) is not { } l_種)
-                {
-                    continue;
-                }
-
-                // 既に作った配列の中の種からは延ばさない (同じ配列を作り直さない)
-                if (Is既出(l_種, l_結果))
-                {
-                    continue;
-                }
-
                 byte[] l_延ばした;
                 bool l_Is環;
-                using (new StageTimer("long read extension"))
+                if (l_試行 == 0 && p_最初の種 is { } l_最初)
                 {
-                    (l_延ばした, l_Is環) = l_extender.Get_延ばした配列(l_種, x => Is既出(x, l_結果));
+                    (l_延ばした, l_Is環) = l_最初;
+                }
+                else
+                {
+                    if (Get_種の番号(p_集まり, l_説明済み) is not { } l_種の番号)
+                    {
+                        break;
+                    }
+
+                    l_説明済み[l_種の番号] = true;
+                    if (Get_支持される区間(p_集まり, l_種の番号, p_長さの下限) is not { } l_種)
+                    {
+                        continue;
+                    }
+
+                    // 既に作った配列の中の種からは延ばさない (同じ配列を作り直さない)
+                    if (Is既出(l_種, l_結果))
+                    {
+                        continue;
+                    }
+
+                    using (new StageTimer("long read extension"))
+                    {
+                        (l_延ばした, l_Is環) = l_extender.Get_延ばした配列(l_種, x => Is既出(x, l_結果));
+                    }
                 }
 
                 var l_断片群 = Get_切り分けた断片(p_集まり, l_延ばした, l_Is環, p_長さの下限, p_継ぎ目群);
