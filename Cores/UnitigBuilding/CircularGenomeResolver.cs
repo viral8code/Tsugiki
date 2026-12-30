@@ -130,13 +130,13 @@ namespace Tsugiki.Cores.UnitigBuilding
                 switch (l_結果[l_番号].A_形)
                 {
                     case 配列の形.末端反復:
-                        Logger.V_出力(l_結果[l_番号].A_Is深さで決めた ? メッセージID.末端反復を深さで判定 : メッセージID.末端反復と判定, l_番号 + 1, l_結果[l_番号].A_末端反復長);
+                        Logger.V_出力(l_結果[l_番号].A_Is深さで決めた ? メッセージID.末端反復を深さで判定 : メッセージID.末端反復と判定, l_結果[l_番号].A_配列.Length, l_結果[l_番号].A_末端反復長);
                         break;
                     case 配列の形.線状:
-                        Logger.V_出力(メッセージID.末端で切った, l_番号 + 1);
+                        Logger.V_出力(メッセージID.末端で切った, l_結果[l_番号].A_配列.Length);
                         break;
                     case 配列の形.保留:
-                        Logger.V_出力(l_結果[l_番号].A_Is継ぎ目に枝 ? メッセージID.継ぎ目に枝があり保留 : l_結果[l_番号].A_Is端の消えるライブラリ ? メッセージID.端の消えるライブラリで保留 : メッセージID.環の判定保留, l_番号 + 1);
+                        Logger.V_出力(l_結果[l_番号].A_Is継ぎ目に枝 ? メッセージID.継ぎ目に枝があり保留 : l_結果[l_番号].A_Is端の消えるライブラリ ? メッセージID.端の消えるライブラリで保留 : メッセージID.環の判定保留, l_結果[l_番号].A_配列.Length);
                         break;
                     default:
                         break;
