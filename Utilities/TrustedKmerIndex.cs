@@ -3,6 +3,7 @@ using System.Buffers;
 using System.Collections.Concurrent;
 using Tsugiki.Commons;
 using Tsugiki.Models.Foundation;
+using Tsugiki.Models.UnitigBuilding;
 
 namespace Tsugiki.Utilities
 {
@@ -37,6 +38,21 @@ namespace Tsugiki.Utilities
         /// カットオフ未満で控える k-mer の数の上限の、最小の値 (小さいゲノムで絞りすぎない)
         /// </summary>
         public const long C_控えの最小上限 = 1_000_000L;
+
+        /// <summary>
+        /// 前に作った unitig 群を覚える k 長の上限 (両向きのkmer で持てる長さ)
+        /// </summary>
+        public const int C_覚えるkの上限 = 63;
+
+        /// <summary>
+        /// 変わった k-mer が信頼できる k-mer のこの数分の 1 を超えたら、覚えた unitig 群を忘れる
+        /// </summary>
+        private const int C_覚える変化の割合の逆数 = 20;
+
+        /// <summary>
+        /// 変わった k-mer がこの数までなら、割合によらず覚えておく
+        /// </summary>
+        private const int C_覚える変化の下限 = 1_000;
 
         /// <summary>
         /// ヒストグラムを配列で数える出現回数の上限
@@ -176,6 +192,11 @@ namespace Tsugiki.Utilities
         /// カウンタのシャード数
         /// </summary>
         public int A_シャード数 => this._シャードロック?.Length ?? 0;
+
+        /// <summary>
+        /// 前に作った unitig 群と、その後に変わった k-mer (覚えていなければ null)
+        /// </summary>
+        public 前回のunitig群? A_前回 { get; private set; }
 
         /// <summary>
         /// この索引の k 長
@@ -505,10 +526,29 @@ namespace Tsugiki.Utilities
         }
 
         /// <summary>
-        /// 控えた k-mer を手放す
+        /// 作った unitig 群を覚え、この後に足す・除く k-mer を記録し始める (k が C_覚えるkの上限 を超えるなら何もしない)
+        /// </summary>
+        /// <param name="p_並び">作った unitig 群 (文字の順)</param>
+        /// <param name="p_環群">そのうち、分岐のない閉路から作ったもの</param>
+        public void V_覚える_unitig群(IReadOnlyList<string> p_並び, IReadOnlySet<string> p_環群)
+        {
+            this.A_前回 = this._k長 <= C_覚えるkの上限 ? new 前回のunitig群(p_並び, p_環群, new HashSet<UInt128>(KmerComparer.S_共通)) : null;
+        }
+
+        /// <summary>
+        /// 覚えた unitig 群を手放す
+        /// </summary>
+        public void V_忘れる_unitig群()
+        {
+            this.A_前回 = null;
+        }
+
+        /// <summary>
+        /// 控えた k-mer と、覚えた unitig 群を手放す
         /// </summary>
         public void V_解放_控え()
         {
+            this.V_忘れる_unitig群();
             this._控えkmer_小 = null;
             this._控えkmer_中 = null;
             this._控えkmer_長 = null;
@@ -696,17 +736,25 @@ namespace Tsugiki.Utilities
             if (this._Is小経路使用)
             {
                 var l_鍵 = Get_正規形_小(p_kmer);
-                if (this._信頼kmer_小!.Remove(l_鍵, out var l_回数) && this._控えkmer_小 is { } l_控え)
+                if (this._信頼kmer_小!.Remove(l_鍵, out var l_回数))
                 {
-                    l_控え[l_鍵] = l_回数;
+                    this.V_記録_変わったkmer(l_鍵);
+                    if (this._控えkmer_小 is { } l_控え)
+                    {
+                        l_控え[l_鍵] = l_回数;
+                    }
                 }
             }
             else if (this._Is中経路使用)
             {
                 var l_鍵 = Get_正規形_中(p_kmer);
-                if (this._信頼kmer_中!.Remove(l_鍵, out var l_回数) && this._控えkmer_中 is { } l_控え)
+                if (this._信頼kmer_中!.Remove(l_鍵, out var l_回数))
                 {
-                    l_控え[l_鍵] = l_回数;
+                    this.V_記録_変わったkmer(l_鍵);
+                    if (this._控えkmer_中 is { } l_控え)
+                    {
+                        l_控え[l_鍵] = l_回数;
+                    }
                 }
             }
             else if (this._Is長経路使用)
@@ -771,6 +819,34 @@ namespace Tsugiki.Utilities
         }
 
         /// <summary>
+        /// 渡した k-mer のうち、unitig の開始点になるものを両方の向きで返す (k &lt;= 64)
+        /// </summary>
+        /// <param name="p_正規形群">調べる信頼できる k-mer (正規形)</param>
+        /// <returns>開始点の k-mer (塩基 ID)</returns>
+        public List<byte[]> Get_開始kmer一覧(IReadOnlyCollection<UInt128> p_正規形群)
+        {
+            return [.. p_正規形群.AsParallel().WithDegreeOfParallelism(Math.Max(1, ConfigurationManager.A_実行時引数.A_スレッド数)).SelectMany(x =>
+            {
+                var l_逆 = Get_逆相補_中(x, this._k長);
+                var (l_Is順, l_Is逆) = this._Is小経路使用
+                    ? (this.Is開始kmer_小((ulong)x, (ulong)l_逆), this.Is開始kmer_小((ulong)l_逆, (ulong)x))
+                    : (this.Is開始kmer_中(x, l_逆), this.Is開始kmer_中(l_逆, x));
+                List<byte[]> l_開始 = [];
+                if (l_Is順)
+                {
+                    l_開始.Add(Get_復元_中(x, this._k長));
+                }
+
+                if (l_Is逆)
+                {
+                    l_開始.Add(Get_復元_中(l_逆, this._k長));
+                }
+
+                return l_開始;
+            })];
+        }
+
+        /// <summary>
         /// 信頼できる k-mer をバイト列に戻して 1 件ずつ開始点かを調べる、もとの求め方 (詰めた値で辿る版と同じ結果になることを確かめるために残す)
         /// </summary>
         /// <returns>開始点の k-mer</returns>
@@ -828,6 +904,7 @@ namespace Tsugiki.Utilities
         /// <param name="p_控え下限">カットオフ未満でも控えておく出現回数の下限、0 なら控えない</param>
         public void V_適用_カットオフ(ulong p_カットオフ, ulong p_控え下限 = 0UL)
         {
+            this.V_忘れる_unitig群();
             var l_ファイル群 = this.Get_統合結果群();
             var l_パック長 = (this._k長 + 3) / 4;
             var l_余りビット = (8 * l_パック長) - (2 * this._k長);
@@ -1317,6 +1394,7 @@ namespace Tsugiki.Utilities
             if (l_Is追加)
             {
                 this._ふるい?.V_追加(ブルームフィルタ.Get_混合(p_正規形));
+                this.V_記録_変わったkmer(p_正規形);
             }
 
             return l_Is追加;
@@ -1334,6 +1412,7 @@ namespace Tsugiki.Utilities
             if (l_Is追加)
             {
                 this._ふるい?.V_追加(ブルームフィルタ.Get_ハッシュ(p_正規形));
+                this.V_記録_変わったkmer(p_正規形);
             }
 
             return l_Is追加;
@@ -1657,6 +1736,18 @@ namespace Tsugiki.Utilities
             }
 
             return l_結果;
+        }
+
+        /// <summary>
+        /// 覚えた unitig 群があれば、足した・除いた k-mer を記録する (多くなりすぎたら、すべて作り直すほうが速いので忘れる)
+        /// </summary>
+        /// <param name="p_正規形">足した・除いた k-mer の正規形</param>
+        private void V_記録_変わったkmer(UInt128 p_正規形)
+        {
+            if (this.A_前回 is { } l_前回 && l_前回.A_変わったkmer.Add(p_正規形) && l_前回.A_変わったkmer.Count > Math.Max(C_覚える変化の下限, this.A_信頼kmer数 / C_覚える変化の割合の逆数))
+            {
+                this.V_忘れる_unitig群();
+            }
         }
 
         /// <summary>

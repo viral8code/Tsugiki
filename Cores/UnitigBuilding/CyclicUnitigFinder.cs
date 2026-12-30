@@ -26,8 +26,10 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <param name="p_kmerインデックス"></param>
         /// <param name="p_walk結果"></param>
         /// <param name="p_k長"></param>
+        /// <param name="p_Has残り">覆い残しのうち、閉路にもならなかったものがあるか</param>
+        /// <param name="p_調べる群">覆い残しを探す k-mer の正規形 (null ならすべての信頼できる k-mer。渡すのは k が 64 以下のときだけ)</param>
         /// <returns>覆い残しが無ければ空</returns>
-        public static List<byte[]> Get_閉路開始kmer(TrustedKmerIndex p_kmerインデックス, IReadOnlyList<string> p_walk結果, int p_k長)
+        public static List<byte[]> Get_閉路開始kmer(TrustedKmerIndex p_kmerインデックス, IReadOnlyList<string> p_walk結果, int p_k長, out bool p_Has残り, IEnumerable<UInt128>? p_調べる群 = null)
         {
             var l_覆済み = new 正規形集合(p_k長);
             var l_スレッド数 = Math.Max(1, ConfigurationManager.A_実行時引数.A_スレッド数);
@@ -35,9 +37,10 @@ namespace Tsugiki.Cores.UnitigBuilding
 
             // 64 塩基までは詰めた値のまま調べ、残ったものだけを塩基 ID の列に戻す (順は同じ)
             var l_未覆 = p_k長 <= 64
-                ? p_kmerインデックス.Get_信頼パック値一覧().ToArray().AsParallel().AsOrdered().WithDegreeOfParallelism(l_スレッド数).Where(x => !l_覆済み.Haskmer(x)).Select(x => Get_塩基列(x, p_k長)).ToList()
+                ? (p_調べる群 ?? p_kmerインデックス.Get_信頼パック値一覧()).ToArray().AsParallel().AsOrdered().WithDegreeOfParallelism(l_スレッド数).Where(x => !l_覆済み.Haskmer(x)).Select(x => Get_塩基列(x, p_k長)).ToList()
                 : p_kmerインデックス.Get_信頼kmer一覧().AsParallel().AsOrdered().WithDegreeOfParallelism(l_スレッド数).Where(x => !l_覆済み.Haskmer(x)).ToList();
             List<byte[]> l_開始kmer = [];
+            p_Has残り = false;
             foreach (var l_kmer in l_未覆)
             {
                 if (l_覆済み.Haskmer(l_kmer))
@@ -48,6 +51,10 @@ namespace Tsugiki.Cores.UnitigBuilding
                 if (Is成功_走査_閉路(p_kmerインデックス, l_kmer, p_k長, l_覆済み, C_歩数の上限の倍率 * l_未覆.Count))
                 {
                     l_開始kmer.Add(l_kmer);
+                }
+                else
+                {
+                    p_Has残り = true;
                 }
             }
 

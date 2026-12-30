@@ -105,7 +105,7 @@ namespace Tsugiki.Tests.Core
         {
             var l_環状 = Get_乱数配列(300, 31);
             using var l_インデックス = this.Get_インデックス(l_環状, null);
-            var l_開始kmer = CyclicUnitigFinder.Get_閉路開始kmer(l_インデックス, UnitigMaker.Get_walk結果(l_インデックス, l_インデックス.Get_開始kmer一覧()), C_k長);
+            var l_開始kmer = CyclicUnitigFinder.Get_閉路開始kmer(l_インデックス, UnitigMaker.Get_walk結果(l_インデックス, l_インデックス.Get_開始kmer一覧()), C_k長, out _);
             _ = Assert.Single(l_開始kmer);
             var l_配列 = Assert.Single(UnitigMaker.Get_walk結果(l_インデックス, l_開始kmer));
             Assert.Equal(l_環状.Length + C_k長 - 1, l_配列.Length);
@@ -122,7 +122,7 @@ namespace Tsugiki.Tests.Core
             using var l_インデックス = this.Get_インデックス(null, l_線状);
             var l_通常の走査 = UnitigMaker.Get_walk結果(l_インデックス, l_インデックス.Get_開始kmer一覧());
             Assert.NotEmpty(l_通常の走査);
-            Assert.Empty(CyclicUnitigFinder.Get_閉路開始kmer(l_インデックス, l_通常の走査, C_k長));
+            Assert.Empty(CyclicUnitigFinder.Get_閉路開始kmer(l_インデックス, l_通常の走査, C_k長, out _));
         }
 
         /// <summary>
@@ -135,7 +135,7 @@ namespace Tsugiki.Tests.Core
             var l_線状 = Get_乱数配列(300, 34);
             using var l_インデックス = this.Get_インデックス(l_環状, l_線状);
             var l_通常の走査 = UnitigMaker.Get_walk結果(l_インデックス, l_インデックス.Get_開始kmer一覧());
-            var l_開始kmer = CyclicUnitigFinder.Get_閉路開始kmer(l_インデックス, l_通常の走査, C_k長);
+            var l_開始kmer = CyclicUnitigFinder.Get_閉路開始kmer(l_インデックス, l_通常の走査, C_k長, out _);
             _ = Assert.Single(l_開始kmer);
             var l_配列 = Assert.Single(UnitigMaker.Get_walk結果(l_インデックス, l_開始kmer));
             Assert.True(Is環1周(l_配列, l_環状), C_項目_拾ったのが環ではない);
@@ -171,7 +171,7 @@ namespace Tsugiki.Tests.Core
             }
 
             _ = l_インデックス.V_カットオフ(p_カットオフ: 2UL);
-            var l_開始kmer = CyclicUnitigFinder.Get_閉路開始kmer(l_インデックス, [], C_k長);
+            var l_開始kmer = CyclicUnitigFinder.Get_閉路開始kmer(l_インデックス, [], C_k長, out _);
             Assert.Equal(2, l_開始kmer.Count);
             var l_長さ = UnitigMaker.Get_walk結果(l_インデックス, l_開始kmer).Select(x => x.Length).OrderBy(x => x).ToList();
             Assert.Equal([l_環状2.Length + C_k長 - 1, l_環状1.Length + C_k長 - 1], l_長さ);
@@ -197,7 +197,7 @@ namespace Tsugiki.Tests.Core
             using var l_インデックス = this.Get_インデックス(l_環状, null);
             var l_通常の走査 = UnitigMaker.Get_walk結果(l_インデックス, l_インデックス.Get_開始kmer一覧());
             Assert.Empty(l_通常の走査);
-            var l_開始kmer = CyclicUnitigFinder.Get_閉路開始kmer(l_インデックス, l_通常の走査, C_k長);
+            var l_開始kmer = CyclicUnitigFinder.Get_閉路開始kmer(l_インデックス, l_通常の走査, C_k長, out _);
             _ = Assert.Single(l_開始kmer);
             var l_配列 = Assert.Single(UnitigMaker.Get_walk結果(l_インデックス, l_開始kmer));
             Assert.Equal(l_環状.Length + C_k長 - 1, l_配列.Length);
@@ -219,7 +219,7 @@ namespace Tsugiki.Tests.Core
         {
             var l_半分 = Get_乱数配列(C_半分の長さ, p_種);
             using var l_インデックス = this.Get_インデックス(null, l_半分 + Util.V_逆相補(l_半分));
-            Assert.Empty(CyclicUnitigFinder.Get_閉路開始kmer(l_インデックス, [], C_k長));
+            Assert.Empty(CyclicUnitigFinder.Get_閉路開始kmer(l_インデックス, [], C_k長, out _));
         }
 
         #endregion
