@@ -885,12 +885,12 @@ namespace Tsugiki.Utilities
             var l_控え数 = l_Isパック値 ? l_シャード別控え.Sum(x => (long)x.Count) : l_シャード別控え_大.Sum(x => (long)x.Count);
             var l_採用容量 = (int)Math.Min(int.MaxValue / 2, Math.Max(1_024L, l_採用数));
             var l_控え容量 = (int)Math.Min(int.MaxValue / 2, l_控え数);
-            this._信頼kmer_小 = this._Is小経路使用 ? new Dictionary<ulong, ulong>(l_採用容量) : null;
-            this._信頼kmer_中 = this._Is中経路使用 ? new Dictionary<UInt128, ulong>(l_採用容量) : null;
+            this._信頼kmer_小 = this._Is小経路使用 ? new Dictionary<ulong, ulong>(l_採用容量, KmerComparer.S_共通) : null;
+            this._信頼kmer_中 = this._Is中経路使用 ? new Dictionary<UInt128, ulong>(l_採用容量, KmerComparer.S_共通) : null;
             this._信頼kmer_長 = this._Is長経路使用 ? new Dictionary<(UInt128 A_上位, UInt128 A_下位), ulong>(l_採用容量, UInt128組比較器.C_既定) : null;
             this._信頼kmer_大 = l_Isパック値 ? null : new Dictionary<KmerKey, ulong>(l_採用容量);
-            this._控えkmer_小 = l_Is控え使用 && this._Is小経路使用 ? new Dictionary<ulong, ulong>(l_控え容量) : null;
-            this._控えkmer_中 = l_Is控え使用 && this._Is中経路使用 ? new Dictionary<UInt128, ulong>(l_控え容量) : null;
+            this._控えkmer_小 = l_Is控え使用 && this._Is小経路使用 ? new Dictionary<ulong, ulong>(l_控え容量, KmerComparer.S_共通) : null;
+            this._控えkmer_中 = l_Is控え使用 && this._Is中経路使用 ? new Dictionary<UInt128, ulong>(l_控え容量, KmerComparer.S_共通) : null;
             this._控えkmer_長 = l_Is控え使用 && this._Is長経路使用 ? new Dictionary<(UInt128 A_上位, UInt128 A_下位), ulong>(l_控え容量, UInt128組比較器.C_既定) : null;
             this._控えkmer_大 = l_Is控え使用 && !l_Isパック値 ? new Dictionary<KmerKey, ulong>(l_控え容量) : null;
             for (var l_ファイル群の番号 = 0; l_ファイル群の番号 < l_ファイル群.Count; l_ファイル群の番号++)

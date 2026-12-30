@@ -75,7 +75,7 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <returns>組んだ結果</returns>
         public static 残りの組み立て Get_残りの組み立て(IReadOnlyList<string> p_出力群, IEnumerable<リードの対> p_対群, string p_一時ディレクトリ, int p_スレッド数)
         {
-            HashSet<ulong> l_出力のkmer = [];
+            HashSet<ulong> l_出力のkmer = new(KmerComparer.S_共通);
             foreach (var l_配列 in p_出力群.Where(static x => x.Length >= C_出力の最短))
             {
                 l_出力のkmer.UnionWith(Get_kmer群(l_配列, null, 0));

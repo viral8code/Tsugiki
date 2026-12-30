@@ -467,7 +467,7 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <returns>詰めた値 (両方の向き) → 置き場所</returns>
         private static Dictionary<ulong, 置き場所> Get_目印(List<窓> p_窓群, List<string> p_配列群, IReadOnlyList<bool> p_Is環)
         {
-            Dictionary<ulong, (置き場所 A_場所, int A_回数)> l_表 = [];
+            Dictionary<ulong, (置き場所 A_場所, int A_回数)> l_表 = new(KmerComparer.S_共通);
             for (var l_番号 = 0; l_番号 < p_窓群.Count; l_番号++)
             {
                 var l_窓 = p_窓群[l_番号];
@@ -502,7 +502,7 @@ namespace Tsugiki.Cores.UnitigBuilding
                 }
             }
 
-            Dictionary<ulong, 置き場所> l_目印 = [];
+            Dictionary<ulong, 置き場所> l_目印 = new(KmerComparer.S_共通);
             foreach (var (l_値, (l_場所, l_回数)) in l_表)
             {
                 if (l_回数 == 1)

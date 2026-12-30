@@ -705,7 +705,7 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <returns>詰めた値 (両方の向き) → 置き場所</returns>
         internal static Dictionary<ulong, 置き場所> Get_目印(List<string> p_長い群, List<string> p_unitig群)
         {
-            Dictionary<ulong, (置き場所 A_場所, int A_回数)> l_表 = [];
+            Dictionary<ulong, (置き場所 A_場所, int A_回数)> l_表 = new(KmerComparer.S_共通);
             for (var l_番号 = 0; l_番号 < p_長い群.Count; l_番号++)
             {
                 var l_配列 = p_長い群[l_番号];
@@ -741,7 +741,7 @@ namespace Tsugiki.Cores.UnitigBuilding
                 }
             }
 
-            return l_表.Where(static x => x.Value.A_回数 == 1).ToDictionary(static x => x.Key, static x => x.Value.A_場所);
+            return l_表.Where(static x => x.Value.A_回数 == 1).ToDictionary(static x => x.Key, static x => x.Value.A_場所, KmerComparer.S_共通);
         }
 
         /// <summary>

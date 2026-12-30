@@ -624,7 +624,7 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <returns>配列 → 断片の数</returns>
         private static Dictionary<string, int> Get_窓ごとの断片数(List<string> p_配列群, IReadOnlyList<(string A_順リード, string A_逆リード)> p_ライブラリ群)
         {
-            Dictionary<ulong, List<(int A_番, string A_配列)>> l_頭 = [];
+            Dictionary<ulong, List<(int A_番, string A_配列)>> l_頭 = new(KmerComparer.S_共通);
             for (var l_番 = 0; l_番 < p_配列群.Count; l_番++)
             {
                 foreach (var l_向き in new[] { p_配列群[l_番], Util.V_逆相補(p_配列群[l_番]), })
@@ -1014,7 +1014,7 @@ namespace Tsugiki.Cores.UnitigBuilding
         {
             var l_数え = new 数え(p_泡の数) { A_深さの窓 = new int[p_表.A_深さの窓の数], A_表 = p_表, A_もつれの道の数 = [.. p_もつれ群.Select(static x => new int[x.A_道群.Count])] };
             // もつれの道の芯 (道どうしの違う所を含む配列) は、頭の窓で引いてから芯全体を比べる
-            Dictionary<ulong, List<(int A_もつれ, int A_道, string A_芯)>> l_芯の頭 = [];
+            Dictionary<ulong, List<(int A_もつれ, int A_道, string A_芯)>> l_芯の頭 = new(KmerComparer.S_共通);
             for (var l_番 = 0; l_番 < p_もつれ群.Count; l_番++)
             {
                 for (var l_道 = 0; l_道 < p_もつれ群[l_番].A_道群.Count; l_道++)
@@ -1682,12 +1682,12 @@ namespace Tsugiki.Cores.UnitigBuilding
             /// <summary>
             /// 値 → 項目 (2 つ以上の窓に当たる値は除く)
             /// </summary>
-            private readonly Dictionary<ulong, 窓の項目> _表 = [];
+            private readonly Dictionary<ulong, 窓の項目> _表 = new(KmerComparer.S_共通);
 
             /// <summary>
             /// 2 つ以上の窓に当たった値
             /// </summary>
-            private readonly HashSet<ulong> _重なり = [];
+            private readonly HashSet<ulong> _重なり = new(KmerComparer.S_共通);
 
             /// <summary>
             /// 使わない深さの窓の通し番号 (ほかの窓と値が重なったもの)
@@ -1755,7 +1755,7 @@ namespace Tsugiki.Cores.UnitigBuilding
             /// <param name="p_unitig群">unitig 群</param>
             public void V_除く_重なり(List<string> p_unitig群)
             {
-                Dictionary<ulong, int> l_回数 = [];
+                Dictionary<ulong, int> l_回数 = new(KmerComparer.S_共通);
                 foreach (var l_unitig in p_unitig群)
                 {
                     for (var l_位置 = 0; l_位置 + C_窓の長さ <= l_unitig.Length; l_位置++)

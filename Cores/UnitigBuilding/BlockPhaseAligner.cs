@@ -289,7 +289,7 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <returns>窓の頭の値 → 窓</returns>
         private static Dictionary<ulong, List<窓>> Get_窓の表(List<ブロック> p_ブロック群, List<int> p_使う番号群, double p_丸ごとの上限, List<string> p_unitig群)
         {
-            Dictionary<ulong, List<窓>> l_表 = [];
+            Dictionary<ulong, List<窓>> l_表 = new(KmerComparer.S_共通);
             foreach (var l_番 in p_使う番号群)
             {
                 var l_ブロック = p_ブロック群[l_番];

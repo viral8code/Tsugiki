@@ -89,7 +89,7 @@ namespace Tsugiki.Cores.UnitigBuilding
 
             var l_k長 = Math.Min(p_k長, C_kの上限);
             var l_数 = Get_数(p_対群, l_k長);
-            HashSet<UInt128> l_使った = [];
+            HashSet<UInt128> l_使った = new(KmerComparer.S_共通);
             List<(string A_配列, int A_回数)> l_代表群 = [];
             var l_種の下限 = Math.Max(C_種の下限, C_種の割合 * l_数.Values.DefaultIfEmpty(0).Max());
             foreach (var (l_値, l_回数) in l_数.Where(x => x.Value >= l_種の下限).OrderByDescending(static x => x.Value).ThenBy(static x => x.Key))
@@ -170,7 +170,7 @@ namespace Tsugiki.Cores.UnitigBuilding
         private static Dictionary<UInt128, int> Get_数(Func<IEnumerable<(string A_順, string A_逆)>> p_対群, int p_k長)
         {
             var l_間隔 = Math.Max(1L, (p_対群().Sum(static x => (long)x.A_順.Length + x.A_逆.Length) + C_数える塩基数 - 1L) / C_数える塩基数);
-            Dictionary<UInt128, int> l_数 = [];
+            Dictionary<UInt128, int> l_数 = new(KmerComparer.S_共通);
             foreach (var (l_番, l_対) in p_対群().Index())
             {
                 if (l_番 % l_間隔 == 0L)

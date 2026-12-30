@@ -1,5 +1,6 @@
 ﻿using Tsugiki.Commons;
 using Tsugiki.Models.UnitigBuilding;
+using Tsugiki.Utilities;
 
 namespace Tsugiki.Cores.UnitigBuilding
 {
@@ -105,7 +106,7 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <returns>詰めた値 → 配列の番号と位置 (2 か所以上に出る目印は、番号を負にする)</returns>
         private static Dictionary<ulong, (int A_番号, int A_位置)> Get_目印の場所(List<形を決めた配列> p_配列群)
         {
-            Dictionary<ulong, (int A_番号, int A_位置)> l_場所 = [];
+            Dictionary<ulong, (int A_番号, int A_位置)> l_場所 = new(KmerComparer.S_共通);
             for (var l_番号 = 0; l_番号 < p_配列群.Count; l_番号++)
             {
                 var l_配列 = p_配列群[l_番号];

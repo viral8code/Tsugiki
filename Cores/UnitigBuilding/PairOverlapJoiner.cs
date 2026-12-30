@@ -266,8 +266,8 @@ namespace Tsugiki.Cores.UnitigBuilding
         private static void V_数える_リード(List<重なる組> p_組群, IEnumerable<string> p_リード列, int p_スレッド数)
         {
             // 重なりのすぐ外の目印から、重なりを通って相手の側へ読む。相手の側からも同じように読む
-            Dictionary<ulong, List<(重なる組 A_組, string A_先)>> l_外側 = [];
-            Dictionary<ulong, List<(重なる組 A_組, int A_違いの番, bool A_Is前)>> l_違い = [];
+            Dictionary<ulong, List<(重なる組 A_組, string A_先)>> l_外側 = new(KmerComparer.S_共通);
+            Dictionary<ulong, List<(重なる組 A_組, int A_違いの番, bool A_Is前)>> l_違い = new(KmerComparer.S_共通);
             // 塩基の位置ごとに引くので、ないときに返す空の一覧は使い回す
             List<(重なる組 A_組, string A_先)> l_外側なし = [];
             List<(重なる組 A_組, int A_違いの番, bool A_Is前)> l_違いなし = [];

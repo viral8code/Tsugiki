@@ -436,8 +436,8 @@ namespace Tsugiki.Cores.UnitigBuilding
         {
             // 種は区間の側だけを覚え、本体を 1 回なめて見つかったものを印す (本体は宿主の配列で大きくなりうる)
             var l_種群 = p_区間群.Select(x => x.A_右 is not null ? [] : Get_種群(x.A_左 is null ? x.A_配列 : x.A_配列[(p_k長 - 1)..], C_種の長さ).Select(static y => y.A_種).ToList()).ToList();
-            var l_探す種 = l_種群.SelectMany(static x => x).ToHashSet();
-            HashSet<ulong> l_見つかった種 = [];
+            var l_探す種 = l_種群.SelectMany(static x => x).ToHashSet(KmerComparer.S_共通);
+            HashSet<ulong> l_見つかった種 = new(KmerComparer.S_共通);
             foreach (var l_unitig in p_unitig群.Where(x => x.Length >= 2 * p_k長))
             {
                 l_見つかった種.UnionWith(Get_種群(l_unitig, C_種の長さ).Concat(Get_種群(Util.V_逆相補(l_unitig), C_種の長さ)).Select(static x => x.A_種).Where(l_探す種.Contains));
@@ -555,7 +555,7 @@ namespace Tsugiki.Cores.UnitigBuilding
             }
 
             var l_錨の長さ = Math.Min(C_錨の長さの上限, p_k長);
-            Dictionary<ulong, int> l_錨 = [];
+            Dictionary<ulong, int> l_錨 = new(KmerComparer.S_共通);
             for (var l_番 = 0; l_番 < p_離れ島.Count; l_番++)
             {
                 foreach (var (l_種, _) in Get_種群(p_離れ島[l_番], l_錨の長さ).Concat(Get_種群(Util.V_逆相補(p_離れ島[l_番]), l_錨の長さ)))
@@ -575,8 +575,8 @@ namespace Tsugiki.Cores.UnitigBuilding
             var l_島どうし = l_対群.Where(static x => x.A_島1 >= 0 && x.A_島2 >= 0).Select(static x => (x.A_島1, x.A_島2)).ToList();
             var l_片方 = l_対群.Where(static x => x.A_島1 < 0 || x.A_島2 < 0).Select(static x => x.A_島1 >= 0 ? (A_島: x.A_島1, A_相方: x.A_対.A_逆リード) : (A_島: x.A_島2, A_相方: x.A_対.A_順リード)).ToList();
             var l_相方の種 = l_片方.Select(x => Get_種群(x.A_相方, l_錨の長さ).Select(static y => y.A_種).ToList()).ToList();
-            var l_探す種 = l_相方の種.SelectMany(static x => x).ToHashSet();
-            HashSet<ulong> l_見つかった種 = [];
+            var l_探す種 = l_相方の種.SelectMany(static x => x).ToHashSet(KmerComparer.S_共通);
+            HashSet<ulong> l_見つかった種 = new(KmerComparer.S_共通);
             foreach (var l_配列 in p_本体)
             {
                 l_見つかった種.UnionWith(Get_種群(l_配列, l_錨の長さ).Concat(Get_種群(Util.V_逆相補(l_配列), l_錨の長さ)).Select(static x => x.A_種).Where(l_探す種.Contains));

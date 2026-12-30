@@ -321,7 +321,7 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <returns>詰めた値 (両方の向き) → 端の番号、錨の終わりから端までの塩基数、端へ向かう向きか</returns>
         private static Dictionary<ulong, (int A_端, int A_距離, bool A_Is外向き)> Get_錨(List<string> p_端群, IReadOnlyList<string> p_unitig群, int p_k長)
         {
-            Dictionary<ulong, (int A_端, int A_距離, int A_回数)> l_候補 = [];
+            Dictionary<ulong, (int A_端, int A_距離, int A_回数)> l_候補 = new(KmerComparer.S_共通);
             for (var l_端 = 0; l_端 < p_端群.Count; l_端++)
             {
                 // 両端の錨が重ならないよう、真ん中までにする
@@ -353,7 +353,7 @@ namespace Tsugiki.Cores.UnitigBuilding
                 }
             }
 
-            Dictionary<ulong, (int A_端, int A_距離, bool A_Is外向き)> l_結果 = [];
+            Dictionary<ulong, (int A_端, int A_距離, bool A_Is外向き)> l_結果 = new(KmerComparer.S_共通);
             foreach (var (l_値, (l_端, l_距離, l_回数)) in l_候補)
             {
                 if (l_回数 != 1)

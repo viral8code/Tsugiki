@@ -22,7 +22,7 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <summary>
         /// 訪問済み パック
         /// </summary>
-        private readonly HashSet<UInt128> _訪問済み_パック = [];
+        private readonly HashSet<UInt128> _訪問済み_パック = new(KmerComparer.S_共通);
 
         /// <summary>
         /// 訪問済み (k &gt; 64、向きそのまま)

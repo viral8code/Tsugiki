@@ -1,6 +1,6 @@
 ﻿using Tsugiki.Models.UnitigBuilding;
 
-namespace Tsugiki.Cores.UnitigBuilding
+namespace Tsugiki.Utilities
 {
     /// <summary>
     /// 詰めた k-mer を、値をよく混ぜたハッシュで比べるもの

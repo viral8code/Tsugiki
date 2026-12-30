@@ -1,5 +1,5 @@
-﻿using Tsugiki.Cores.UnitigBuilding;
-using Tsugiki.Models.UnitigBuilding;
+﻿using Tsugiki.Models.UnitigBuilding;
+using Tsugiki.Utilities;
 
 namespace Tsugiki.Tests.Core.UnitigBuilding
 {

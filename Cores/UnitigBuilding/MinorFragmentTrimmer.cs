@@ -313,7 +313,7 @@ namespace Tsugiki.Cores.UnitigBuilding
             var l_最短 = p_小片群.Min(static x => x.Length);
             var l_本道群 = p_unitig群.Where(x => x.Length >= Math.Max(2 * p_k長, l_最短)).ToList();
             HashSet<string> l_小片の集合 = new(p_小片群, StringComparer.Ordinal);
-            Dictionary<ulong, List<(int A_本道, int A_位置)>> l_種の表 = [];
+            Dictionary<ulong, List<(int A_本道, int A_位置)>> l_種の表 = new(KmerComparer.S_共通);
             for (var l_番 = 0; l_番 < l_本道群.Count; l_番++)
             {
                 if (l_小片の集合.Contains(l_本道群[l_番]))

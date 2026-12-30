@@ -1,6 +1,7 @@
 ﻿using Tsugiki.Commons;
 using Tsugiki.IO;
 using Tsugiki.Models.UnitigBuilding;
+using Tsugiki.Utilities;
 
 namespace Tsugiki.Cores.UnitigBuilding
 {
@@ -116,7 +117,7 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <returns>錨の値から、配列の番号・位置・鎖を詰めた値 (一意でなければ C_一意でない)</returns>
         private static Dictionary<ulong, long> Get_錨の表(IReadOnlyList<string> p_配列群, IReadOnlyList<bool> p_Is環, int p_錨の長さ)
         {
-            var l_錨 = new Dictionary<ulong, long>();
+            var l_錨 = new Dictionary<ulong, long>(KmerComparer.S_共通);
             for (var l_番号 = 0; l_番号 < p_配列群.Count; l_番号++)
             {
                 var l_配列 = p_配列群[l_番号];
