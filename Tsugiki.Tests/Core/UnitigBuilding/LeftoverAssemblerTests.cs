@@ -63,6 +63,17 @@ namespace Tsugiki.Tests.Core.UnitigBuilding
         }
 
         /// <summary>
+        /// 回文の真ん中で折り返す配列は、片側だけを 1 回足す
+        /// </summary>
+        [Fact]
+        public void Get_残りの組み立て_折り返しは片側だけ足す()
+        {
+            var l_腕 = Get_乱数配列(600, 75);
+            var l_足す群 = this.Get_足した配列([Get_乱数配列(2_000, 73)], Get_対群(l_腕 + Util.V_逆相補(l_腕), 5), out _);
+            Assert.Equal(UnitigBuilder.Get_正規向き(l_腕), UnitigBuilder.Get_正規向き(Assert.Single(l_足す群)));
+        }
+
+        /// <summary>
         /// 500 塩基に届かない配列は足さない
         /// </summary>
         /// <param name="p_長さ">分節の長さ</param>

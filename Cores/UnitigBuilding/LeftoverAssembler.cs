@@ -240,7 +240,7 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <returns>配列群</returns>
         private static List<string> Get_足せる配列群(List<string> p_unitig群, HashSet<ulong> p_出力のkmer)
         {
-            return [.. p_unitig群
+            return [.. PalindromeCutter.Get_半分にした配列群(p_unitig群, out _)
                 .Where(x => x.Length >= C_足す最短 && Get_ある割合(x, p_出力のkmer) < C_写しとみる割合)
                 .OrderByDescending(static x => x.Length)
                 .ThenBy(static x => x, StringComparer.Ordinal),];

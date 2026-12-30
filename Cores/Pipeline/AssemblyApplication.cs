@@ -421,6 +421,13 @@ namespace Tsugiki.Cores.Pipeline
                 return ([.. l_unitig群.Select(static x => new 形を決めた配列(x, 配列の形.断片))], [], l_組み上げのファイル群);
             }
 
+            // 回文の真ん中で折り返し、配列とその逆相補が 1 本に繋がったものは、半分だけにする
+            l_unitig群 = PalindromeCutter.Get_半分にした配列群(l_unitig群, out var l_半分にした長さ群);
+            if (l_半分にした長さ群.Count > 0)
+            {
+                Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] 途中で折り返して、同じ配列を逆向きにもう一度書いていた {l_半分にした長さ群.Count} 本を半分にした (元の長さ {string.Join(", ", l_半分にした長さ群)} bp)"));
+            }
+
             List<string> l_リードで繋いだ所 = [];
             List<string> l_対で繋いだ所 = [];
             List<(ulong A_順, ulong A_逆)> l_頭の対群 = [];
