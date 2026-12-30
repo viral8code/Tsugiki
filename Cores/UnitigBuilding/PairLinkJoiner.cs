@@ -106,7 +106,47 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <summary>
         /// 繰り返す回数の上限 (短い配列を繋ぐと、それを飛び越していた対の相手も決まる)
         /// </summary>
-        public const int C_周の上限 = 3;
+        public const int C_周の上限 = 10;
+
+        /// <summary>
+        /// 割れた道を比べる長い k-mer の、k より長くする塩基数の最小
+        /// </summary>
+        public const int C_長いkの始め = 18;
+
+        /// <summary>
+        /// 割れた道を比べる長い k-mer を、次に試すときに長くする塩基数
+        /// </summary>
+        public const int C_長いkの刻み = 20;
+
+        /// <summary>
+        /// 割れた道を比べる長い k-mer の長さの上限 (リードの長さの中央値に対する割合)
+        /// </summary>
+        public const double C_長いkの上限の割合 = 0.8D;
+
+        /// <summary>
+        /// 道を 1 本に決めるのに要る、道の上の長い k-mer がリードに出る回数の最小値の下限
+        /// </summary>
+        public const int C_道の支えの下限 = 10;
+
+        /// <summary>
+        /// 2 番目の道の支えが 1 番目のこの割合以下なら、2 番目の道はリードに実在しないとみる
+        /// </summary>
+        public const double C_実在しない道の割合 = 0.03D;
+
+        /// <summary>
+        /// 数え上げる道の数の上限 (超えたら決めない)
+        /// </summary>
+        public const int C_並べる道の上限 = 500;
+
+        /// <summary>
+        /// 道を数え上げるときに辿る歩数の上限 (超えたら決めない)
+        /// </summary>
+        public const int C_並べる歩数の上限 = 200_000;
+
+        /// <summary>
+        /// リードの長さの中央値を見るリード対の数
+        /// </summary>
+        private const int C_長さを見る組の数 = 5_000;
 
         #endregion
 
@@ -131,6 +171,11 @@ namespace Tsugiki.Cores.UnitigBuilding
             /// 近くのリードで辿っても道が決まらなかった、端の k-mer の組
             /// </summary>
             public HashSet<(string A_始め, string A_終わり)> A_決まらない所 { get; } = [];
+
+            /// <summary>
+            /// 道が割れていて、長い k-mer でも 1 本に決まらなかった、端の k-mer の組
+            /// </summary>
+            public HashSet<(string A_始め, string A_終わり)> A_割れたままの所 { get; } = [];
         }
 
         /// <summary>
@@ -164,6 +209,11 @@ namespace Tsugiki.Cores.UnitigBuilding
             /// グラフの道で繋ぐか (偽なら近くのリードの k-mer)
             /// </summary>
             public bool A_Isグラフの道 { get; set; }
+
+            /// <summary>
+            /// 割れた道のうち、長い k-mer がリードにそろう 1 本で繋ぐか
+            /// </summary>
+            public bool A_Is長いkmerの道 { get; set; }
         }
 
         /// <summary>
@@ -350,7 +400,8 @@ namespace Tsugiki.Cores.UnitigBuilding
                 return null;
             }
 
-            var l_道なし = V_決める_グラフの道(l_候補群, l_端群, l_始まり, p_k長, l_上);
+            var (l_道なし, l_割れた群) = V_決める_グラフの道(l_候補群, l_端群, l_始まり, p_k長, l_上);
+            V_決める_長いkmerの道(l_割れた群, l_端群, l_始まり, p_k長, l_上, p_組の列, p_控え);
             V_決める_近くのリードの道(l_道なし, l_端群, l_長い群, l_目印, p_k長, l_上, p_組の列, p_控え);
             // 選んだ道の長さが挿入長と合わない所は、対の数えが別の写しのものとみる
             var l_決まった群 = l_候補群.Where(x => x.A_間 is not null && x.A_長さの和 + x.A_間.Length - x.A_重なり >= l_下 && x.A_長さの和 + x.A_間.Length - x.A_重なり <= l_上).ToList();
@@ -359,7 +410,7 @@ namespace Tsugiki.Cores.UnitigBuilding
                 return null;
             }
 
-            return Get_端を繋いだunitig群(p_unitig群, l_長い群, l_端群, l_決まった群, p_k長, p_控え.A_深さ, p_深さを測る, p_繋いだ所, static x => $"リード対 {x.A_組数} 組が結ぶ", static x => x.A_Isグラフの道 ? "k-mer の繋がりの" : "近くのリードの k-mer の");
+            return Get_端を繋いだunitig群(p_unitig群, l_長い群, l_端群, l_決まった群, p_k長, p_控え.A_深さ, p_深さを測る, p_繋いだ所, static x => $"リード対 {x.A_組数} 組が結ぶ", static x => x.A_Is長いkmerの道 ? "割れた道のうち、長い k-mer がリードにそろう" : x.A_Isグラフの道 ? "k-mer の繋がりの" : "近くのリードの k-mer の");
 
             bool Hasほかの続き(string p_配列)
             {
@@ -797,10 +848,11 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <param name="p_始まり">始まりの k-1 塩基 → その向きの unitig</param>
         /// <param name="p_k長">k 長</param>
         /// <param name="p_上限">足す長さの上限 (挿入長の幅の上)</param>
-        /// <returns>道が 1 本もなかった端の組</returns>
-        private static List<候補> V_決める_グラフの道(List<候補> p_候補群, List<string> p_端群, Dictionary<string, List<string>> p_始まり, int p_k長, int p_上限)
+        /// <returns>道が 1 本もなかった端の組と、道が割れて決まらなかった端の組</returns>
+        private static (List<候補> A_道なし, List<候補> A_割れた群) V_決める_グラフの道(List<候補> p_候補群, List<string> p_端群, Dictionary<string, List<string>> p_始まり, int p_k長, int p_上限)
         {
             List<候補> l_道なし = [];
+            List<候補> l_割れた群 = [];
             foreach (var l_候補 in p_候補群)
             {
                 var (l_前, l_後) = (p_端群[l_候補.A_端1], p_端群[l_候補.A_端2 ^ 1]);
@@ -811,8 +863,14 @@ namespace Tsugiki.Cores.UnitigBuilding
                     continue;
                 }
 
+                if (l_道 is null)
+                {
+                    l_割れた群.Add(l_候補);
+                    continue;
+                }
+
                 // 長い配列を通るただ 1 つの道なら、その配列との組で繋ぐ (対は、間の長い配列を飛び越しただけ)
-                if (l_道 is not null && l_道.All(x => x.Length < SpanningReadJoiner.C_長さの倍数 * p_k長))
+                if ( l_道.All(x => x.Length < SpanningReadJoiner.C_長さの倍数 * p_k長))
                 {
                     l_候補.A_間 = string.Concat(l_道.Select(x => x[(p_k長 - 1)..]));
                     l_候補.A_重なり = p_k長 - 1;
@@ -820,12 +878,132 @@ namespace Tsugiki.Cores.UnitigBuilding
                 }
             }
 
-            return l_道なし;
+            return (l_道なし, l_割れた群);
 
             // 長い配列を通る道も数える (除くと、それを飛び越す道がただ 1 つに見える)
             IEnumerable<string> Get_次(string p_配列)
             {
                 return p_始まり.TryGetValue(p_配列[^(p_k長 - 1)..], out var l_一覧) ? l_一覧 : [];
+            }
+        }
+
+        /// <summary>
+        /// 道が割れた端の組を、k より長い k-mer がすべてリードに出る道がただ 1 本なら、その道で埋める
+        /// </summary>
+        /// <remarks>
+        /// 短い反復が続く所では、k-mer のグラフに、リードには実在しない組み合わせの道ができる。長い k-mer で見ると、実在しない道には必ずリードにない所がある。
+        /// 支えの多いほうを選ぶのではなく、実在しない道を除いて 1 本だけ残るときに決める。少数派の道もリードにあれば、2 本残るので決めない。
+        /// </remarks>
+        /// <param name="p_候補群">端の組 (道が決まれば間の配列を書き込む)</param>
+        /// <param name="p_端群">端が末尾になる向きの配列</param>
+        /// <param name="p_始まり">始まりの k-1 塩基 → その向きの unitig</param>
+        /// <param name="p_k長">k 長</param>
+        /// <param name="p_上">挿入長の幅の上</param>
+        /// <param name="p_組の列">リード対を読み直す手段</param>
+        /// <param name="p_控え">前の周までに決まらなかった所 (ここに足す)</param>
+        private static void V_決める_長いkmerの道(List<候補> p_候補群, List<string> p_端群, Dictionary<string, List<string>> p_始まり, int p_k長, int p_上, Func<IEnumerable<(string A_順リード, string A_逆リード)>> p_組の列, 控え p_控え)
+        {
+            List<(候補 A_候補, string A_前, string A_後, List<string> A_道群)> l_割れた所 = [];
+            foreach (var l_候補 in p_候補群)
+            {
+                var (l_前, l_後) = (p_端群[l_候補.A_端1], p_端群[l_候補.A_端2 ^ 1]);
+                if (!p_控え.A_割れたままの所.Contains(Get_鍵(l_前, l_後)) && Get_道群(l_候補, l_前, l_後) is { Count: > 0 } l_道群)
+                {
+                    l_割れた所.Add((l_候補, l_前, l_後, l_道群));
+                }
+            }
+
+            if (l_割れた所.Count == 0)
+            {
+                return;
+            }
+
+            var l_長さ群 = p_組の列().Take(C_長さを見る組の数).SelectMany(static x => new[] { x.A_順リード.Length, x.A_逆リード.Length, }).Where(static x => x > 0).Order().ToList();
+            var l_長いkの上限 = l_長さ群.Count == 0 ? 0 : (int)(C_長いkの上限の割合 * l_長さ群[l_長さ群.Count / 2]);
+            var l_選んだ道群 = l_割れた所.Select(static _ => new HashSet<string>(StringComparer.Ordinal)).ToList();
+            for (var l_長いk = p_k長 + C_長いkの始め; l_長いk <= l_長いkの上限; l_長いk += C_長いkの刻み)
+            {
+                var l_見る群 = Enumerable.Range(0, l_割れた所.Count).Where(x => l_割れた所[x].A_前.Length >= l_長いk && l_割れた所[x].A_後.Length >= l_長いk).ToList();
+                var l_配列群 = l_見る群.Select(x => l_割れた所[x].A_道群.Select(y => l_割れた所[x].A_前[^l_長いk..] + y + l_割れた所[x].A_後[(p_k長 - 1)..l_長いk]).ToList()).ToList();
+                if (l_見る群.Count == 0)
+                {
+                    break;
+                }
+
+                var (l_番号, l_順の回数, l_逆の回数) = KmerOccurrenceCounter.Get_回数(l_配列群.SelectMany(static x => x), l_長いk, p_組の列().Take(C_読む組の上限).SelectMany(static x => new[] { x.A_順リード, x.A_逆リード, }), Math.Max(1, ConfigurationManager.A_実行時引数.A_スレッド数));
+                for (var l_番 = 0; l_番 < l_見る群.Count; l_番++)
+                {
+                    var l_支え群 = l_配列群[l_番].Select(x => Enumerable.Range(0, x.Length - l_長いk + 1).Min(y => l_番号[UnitigBuilder.Get_正規向き(x.Substring(y, l_長いk))] is var z ? l_順の回数[z] + l_逆の回数[z] : 0L)).ToList();
+                    var l_一番 = l_支え群.IndexOf(l_支え群.Max());
+                    var l_二番の支え = l_支え群.Where((_, i) => i != l_一番).DefaultIfEmpty(0L).Max();
+                    if (l_支え群[l_一番] >= C_道の支えの下限 && l_二番の支え <= C_実在しない道の割合 * l_支え群[l_一番])
+                    {
+                        _ = l_選んだ道群[l_見る群[l_番]].Add(l_割れた所[l_見る群[l_番]].A_道群[l_一番]);
+                    }
+                }
+            }
+
+            for (var l_番 = 0; l_番 < l_割れた所.Count; l_番++)
+            {
+                var (l_候補, l_前, l_後, _) = l_割れた所[l_番];
+                // 長さによって違う道を指すなら決めない
+                if (l_選んだ道群[l_番].Count != 1)
+                {
+                    _ = p_控え.A_割れたままの所.Add(Get_鍵(l_前, l_後));
+                    continue;
+                }
+
+                l_候補.A_間 = l_選んだ道群[l_番].Single();
+                l_候補.A_重なり = p_k長 - 1;
+                l_候補.A_Is長いkmerの道 = true;
+            }
+
+            (string A_始め, string A_終わり) Get_鍵(string p_前, string p_後)
+            {
+                return (p_前[^p_k長..], p_後[..p_k長]);
+            }
+
+            // 挿入長に収まる道の、間の配列をすべて並べる。多すぎるか、長い配列を通る道があれば空。
+            // 短すぎる道も並べる (リードに実在するなら、隣どうしの続き方が 1 つに決まっていない)。選んだ道の長さは、呼び手が挿入長の幅と比べる
+            List<string> Get_道群(候補 p_候補, string p_前, string p_後)
+            {
+                HashSet<string> l_道群 = new(StringComparer.Ordinal);
+                Stack<(string A_今, string A_間, bool A_Is長い配列を通る)> l_待ち = [];
+                l_待ち.Push((p_前, string.Empty, false));
+                var l_歩数 = 0;
+                while (l_待ち.TryPop(out var l_所))
+                {
+                    if (++l_歩数 > C_並べる歩数の上限 || l_道群.Count > C_並べる道の上限)
+                    {
+                        return [];
+                    }
+
+                    foreach (var l_次 in p_始まり.TryGetValue(l_所.A_今[^(p_k長 - 1)..], out var l_一覧) ? l_一覧 : [])
+                    {
+                        var l_Is着く = string.Equals(l_次, p_後, StringComparison.Ordinal);
+                        var l_間 = l_Is着く ? l_所.A_間 : l_所.A_間 + l_次[(p_k長 - 1)..];
+                        var l_長さ = p_候補.A_長さの和 + l_間.Length - (p_k長 - 1);
+                        if (l_長さ > p_上 + C_挿入長の余裕)
+                        {
+                            continue;
+                        }
+
+                        if (!l_Is着く)
+                        {
+                            l_待ち.Push((l_次, l_間, l_所.A_Is長い配列を通る || l_次.Length >= SpanningReadJoiner.C_長さの倍数 * p_k長));
+                        }
+                        else if (l_所.A_Is長い配列を通る)
+                        {
+                            return [];
+                        }
+                        else
+                        {
+                            _ = l_道群.Add(l_間);
+                        }
+                    }
+                }
+
+                return [.. l_道群.Order(StringComparer.Ordinal)];
             }
         }
 

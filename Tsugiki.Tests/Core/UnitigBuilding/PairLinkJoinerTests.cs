@@ -83,6 +83,34 @@ namespace Tsugiki.Tests.Core.UnitigBuilding
         }
 
         /// <summary>
+        /// 縦の繰り返しで道が割れていても、長い k-mer がリードにそろう道が 1 本だけなら繋ぐ。別の回数の道もリードにあるか、支えが薄ければ繋がない
+        /// </summary>
+        /// <param name="p_Is別の道">真なら、繰り返しの回数の違うゲノムも混ぜる</param>
+        /// <param name="p_間隔">対を取る間隔 (塩基)</param>
+        /// <param name="p_Is繋ぐ">繋ぐか</param>
+        [Theory]
+        [InlineData(false, 1, true)]
+        [InlineData(true, 1, false)]
+        [InlineData(false, 14, false)]
+        public void 割れた道は長いkmerのそろう道が1本だけなら繋ぐ(bool p_Is別の道, int p_間隔, bool p_Is繋ぐ)
+        {
+            var (l_甲, l_乙, l_反復, l_間) = (Get_乱数配列(400, 1), Get_乱数配列(400, 2), Get_乱数配列(25, 3), Get_乱数配列(12, 4));
+            var l_ゲノム = l_甲 + l_反復 + l_間 + l_反復 + l_乙;
+            // 挿入長を測るための、関わりのないゲノム
+            var l_別 = Get_乱数配列(900, 5);
+            string[] l_unitig群 = [l_甲 + l_反復[..20], l_反復[5..] + l_乙, l_反復, l_反復[5..] + l_間 + l_反復[..20], l_別,];
+            var l_対群 = Get_対(l_ゲノム, p_間隔).Concat(Get_対(l_別, 1)).Concat(p_Is別の道 ? Get_対(l_甲 + l_反復 + l_乙, 1) : []).ToList();
+            var l_結果 = Get_繋いだ結果(l_unitig群, l_対群, null, out var l_所);
+            Assert.Equal(p_Is繋ぐ, l_結果.Contains(UnitigBuilder.Get_正規向き(l_ゲノム)));
+            Assert.Equal(p_Is繋ぐ ? 1 : 0, l_所.Count);
+
+            static IEnumerable<(string A_順リード, string A_逆リード)> Get_対(string p_ゲノム, int p_間隔)
+            {
+                return Enumerable.Range(0, p_ゲノム.Length - 220).Where(x => x % p_間隔 == 0).Select(x => (p_ゲノム.Substring(x, 100), Util.V_逆相補(p_ゲノム.Substring(x + 100 + (x * 7 % 21), 100))));
+            }
+        }
+
+        /// <summary>
         /// 断片より短い配列を挟み、それを飛び越す対が多くても、間の配列も含めて順に繋ぐ
         /// </summary>
         [Fact]
