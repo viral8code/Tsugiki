@@ -79,6 +79,11 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// </summary>
         public const int C_入口の区切り = 4096;
 
+        /// <summary>
+        /// 道の末尾の k-mer を、詰めた値を 1 塩基ずつずらして引く k 長の上限 (両向きのkmer で持てる長さ)
+        /// </summary>
+        private const int C_ずらして引くkの上限 = 63;
+
         #endregion
 
         #region 公開メソッド
@@ -349,6 +354,7 @@ namespace Tsugiki.Cores.UnitigBuilding
             var l_k長 = p_索引.A_k長;
             var l_塩基列 = p_塩基列;
             var l_次 = new byte[l_k長];
+            両向きのkmer l_入口の値 = default;
             List<候補> l_結果 = [];
 
             // 入口の k-mer は p_配列[l_入口..(l_入口 + k)]、違いは位置 l_入口 + k から。前後に k 塩基以上の本道が要る
@@ -356,6 +362,7 @@ namespace Tsugiki.Cores.UnitigBuilding
             {
                 var l_位置 = l_入口 + l_k長;
                 l_塩基列.AsSpan(l_入口 + 1, l_k長 - 1).CopyTo(l_次);
+                l_入口の値 = l_入口 == p_開始 ? Get_値(l_塩基列.AsSpan(l_入口, l_k長)) : Get_次の値(l_入口の値, l_塩基列[l_位置 - 1], l_k長);
                 for (var l_塩基 = Consts.塩基ID.A; l_塩基 <= Consts.塩基ID.T; l_塩基++)
                 {
                     if (l_塩基 == l_塩基列[l_位置])
@@ -364,9 +371,10 @@ namespace Tsugiki.Cores.UnitigBuilding
                     }
 
                     l_次[^1] = l_塩基;
-                    if (p_索引.Haskmer(l_次)
-                        ? !p_Is信頼の枝も見る || p_索引.Get_カバレッジ(l_次) > Get_信頼の上限(p_配列, l_入口, p_索引)
-                        : p_索引.Get_控えカバレッジ(l_次) < C_控えの下限)
+                    var l_次の値 = Get_次の値(l_入口の値, l_塩基, l_k長);
+                    if (Is信頼(l_次, l_次の値, p_索引)
+                        ? !p_Is信頼の枝も見る || Get_信頼の回数(l_次, l_次の値, p_索引) > Get_信頼の上限(p_配列, l_入口, p_索引)
+                        : Get_控えの回数(l_次, l_次の値, p_索引) < C_控えの下限)
                     {
                         continue;
                     }
@@ -506,7 +514,8 @@ namespace Tsugiki.Cores.UnitigBuilding
             var l_同じ数 = 0;
             List<int> l_違いの位置 = [p_頭.Length - 1];
             // 最初の違いを含む k-mer (道の頭から k 個) のうち控えに出ないものの数。半分を超えたら、後の確かめで落ちるので打ち切る
-            var l_最初の違いで欠ける数 = (Get_少数側の回数(l_道.AsSpan(p_頭.Length - l_k長, l_k長), p_索引, p_信頼の上限) ?? 0UL) >= C_控えの下限 ? 0 : 1;
+            var l_末尾 = Get_値(l_道.AsSpan(p_頭.Length - l_k長, l_k長));
+            var l_最初の違いで欠ける数 = (Get_少数側の回数(l_道.AsSpan(p_頭.Length - l_k長, l_k長), l_末尾, p_索引, p_信頼の上限) ?? 0UL) >= C_控えの下限 ? 0 : 1;
             while (l_同じ数 < l_k長 - 1)
             {
                 if (l_位置 >= p_配列.Length || l_長さ >= l_上限)
@@ -517,7 +526,7 @@ namespace Tsugiki.Cores.UnitigBuilding
                 var l_本道の塩基 = p_塩基列[l_位置];
                 var l_kmer = l_道.AsSpan(l_長さ - l_k長 + 1, l_k長);
                 l_道[l_長さ] = l_本道の塩基;
-                var (l_取る塩基, l_最多) = (l_本道の塩基, Get_少数側の回数(l_kmer, p_索引, p_信頼の上限) ?? 0UL);
+                var (l_取る塩基, l_最多) = (l_本道の塩基, Get_少数側の回数(l_kmer, Get_次の値(l_末尾, l_本道の塩基, l_k長), p_索引, p_信頼の上限) ?? 0UL);
                 for (var l_塩基 = Consts.塩基ID.A; l_塩基 <= Consts.塩基ID.T; l_塩基++)
                 {
                     if (l_塩基 == l_本道の塩基)
@@ -526,7 +535,7 @@ namespace Tsugiki.Cores.UnitigBuilding
                     }
 
                     l_道[l_長さ] = l_塩基;
-                    var l_回数 = Get_少数側の回数(l_kmer, p_索引, p_信頼の上限) ?? 0UL;
+                    var l_回数 = Get_少数側の回数(l_kmer, Get_次の値(l_末尾, l_塩基, l_k長), p_索引, p_信頼の上限) ?? 0UL;
                     if (l_回数 >= C_控えの下限 && l_回数 > l_最多)
                     {
                         (l_取る塩基, l_最多) = (l_塩基, l_回数);
@@ -555,6 +564,7 @@ namespace Tsugiki.Cores.UnitigBuilding
                         for (var l_番 = 0; l_番 < l_塩基群.Length; l_番++)
                         {
                             l_道[l_長さ] = l_塩基群[l_番];
+                            l_末尾 = Get_次の値(l_末尾, l_塩基群[l_番], l_k長);
                             l_長さ++;
                         }
 
@@ -591,7 +601,8 @@ namespace Tsugiki.Cores.UnitigBuilding
                 }
 
                 l_道[l_長さ] = l_取る塩基;
-                if (l_長さ - (p_頭.Length - 1) < l_k長 && (l_取る塩基 != l_本道の塩基 || l_最多 < C_控えの下限) && (Get_少数側の回数(l_道.AsSpan(l_長さ - l_k長 + 1, l_k長), p_索引, p_信頼の上限) ?? 0UL) < C_控えの下限 && ++l_最初の違いで欠ける数 > l_k長 - (int)Math.Ceiling(C_控えに出る割合の下限 * l_k長))
+                l_末尾 = Get_次の値(l_末尾, l_取る塩基, l_k長);
+                if (l_長さ - (p_頭.Length - 1) < l_k長 && (l_取る塩基 != l_本道の塩基 || l_最多 < C_控えの下限) && (Get_少数側の回数(l_道.AsSpan(l_長さ - l_k長 + 1, l_k長), l_末尾, p_索引, p_信頼の上限) ?? 0UL) < C_控えの下限 && ++l_最初の違いで欠ける数 > l_k長 - (int)Math.Ceiling(C_控えに出る割合の下限 * l_k長))
                 {
                     return null;
                 }
@@ -631,9 +642,11 @@ namespace Tsugiki.Cores.UnitigBuilding
             {
                 var (l_最初, l_最後) = (Math.Max(0, l_違い - l_k長 + 1), Math.Min(l_違い, l_長さ - l_k長));
                 var l_出る = 0;
+                両向きのkmer l_値 = default;
                 for (var l_始まり = l_最初; l_始まり <= l_最後; l_始まり++)
                 {
-                    if ((Get_少数側の回数(l_道.AsSpan(l_始まり, l_k長), p_索引, p_信頼の上限) ?? 0UL) >= C_控えの下限)
+                    l_値 = l_始まり == l_最初 ? Get_値(l_道.AsSpan(l_始まり, l_k長)) : Get_次の値(l_値, l_道[l_始まり + l_k長 - 1], l_k長);
+                    if ((Get_少数側の回数(l_道.AsSpan(l_始まり, l_k長), l_値, p_索引, p_信頼の上限) ?? 0UL) >= C_控えの下限)
                     {
                         l_出る++;
                     }
@@ -731,9 +744,10 @@ namespace Tsugiki.Cores.UnitigBuilding
             var l_本道の塩基 = p_塩基列[p_位置];
             (byte[] A_塩基群, int A_進み) l_最良 = ([l_本道の塩基], 1);
             var (l_最多, l_Is最良は全部出る) = (0UL, false);
+            var l_末尾 = Get_値(p_道.AsSpan(p_長さ - p_索引.A_k長, p_索引.A_k長));
 
             // 控えに多く出る塩基があれば、まずその置換を見て、先の k-mer まで全部控えに出るならそれを取る (置換の株の大半はここで済む)
-            if (p_先に見る塩基 != l_本道の塩基 && Get_手の和(p_道, p_長さ, p_塩基列, p_位置, [p_先に見る塩基], 1, p_索引, p_信頼の上限) is { A_Is全部出る: true })
+            if (p_先に見る塩基 != l_本道の塩基 && Get_手の和(p_道, p_長さ, l_末尾, p_塩基列, p_位置, [p_先に見る塩基], 1, p_索引, p_信頼の上限) is { A_Is全部出る: true })
             {
                 return ([p_先に見る塩基], 1);
             }
@@ -741,7 +755,7 @@ namespace Tsugiki.Cores.UnitigBuilding
             // 本道の塩基と置換を見て、先の k-mer まで全部控えに出る手があれば、挿入・欠失は見ない (同じ和なら本道の塩基を取る)
             foreach (var (l_塩基群, l_進み) in Get_手群(p_塩基列, p_位置, p_Is挿入欠失: false))
             {
-                if (Get_手の和(p_道, p_長さ, p_塩基列, p_位置, l_塩基群, l_進み, p_索引, p_信頼の上限) is { } l_結果 && l_結果.A_和 >= C_控えの下限 && l_結果.A_和 > l_最多)
+                if (Get_手の和(p_道, p_長さ, l_末尾, p_塩基列, p_位置, l_塩基群, l_進み, p_索引, p_信頼の上限) is { } l_結果 && l_結果.A_和 >= C_控えの下限 && l_結果.A_和 > l_最多)
                 {
                     (l_最良, l_最多, l_Is最良は全部出る) = ((l_塩基群, l_進み), l_結果.A_和, l_結果.A_Is全部出る);
                 }
@@ -753,10 +767,10 @@ namespace Tsugiki.Cores.UnitigBuilding
             }
 
             // 長い挿入の手は先に作っておく (作るときも道の後ろを使うので、手を見ながら作ると書いた塩基を上書きし合う)
-            var l_長い挿入群 = Get_長い挿入群(p_道, p_長さ, p_索引, p_信頼の上限).ToList();
+            var l_長い挿入群 = Get_長い挿入群(p_道, p_長さ, l_末尾, p_索引, p_信頼の上限).ToList();
             foreach (var (l_塩基群, l_進み) in Get_手群(p_塩基列, p_位置, p_Is挿入欠失: true).Concat(l_長い挿入群))
             {
-                if (Get_手の和(p_道, p_長さ, p_塩基列, p_位置, l_塩基群, l_進み, p_索引, p_信頼の上限, p_Is頭が要る: true) is { } l_結果 && l_結果.A_和 >= C_控えの下限 && l_結果.A_和 > l_最多)
+                if (Get_手の和(p_道, p_長さ, l_末尾, p_塩基列, p_位置, l_塩基群, l_進み, p_索引, p_信頼の上限, p_Is頭が要る: true) is { } l_結果 && l_結果.A_和 >= C_控えの下限 && l_結果.A_和 > l_最多)
                 {
                     (l_最良, l_最多) = ((l_塩基群, l_進み), l_結果.A_和);
                 }
@@ -770,6 +784,7 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// </summary>
         /// <param name="p_道">ここまでの少数側の道 (塩基 ID。長さの後ろを作業に使う)</param>
         /// <param name="p_長さ">ここまでの道の長さ</param>
+        /// <param name="p_末尾">ここまでの道の末尾の k-mer</param>
         /// <param name="p_塩基列">本道 (塩基 ID)</param>
         /// <param name="p_位置">次の塩基に揃う本道の位置</param>
         /// <param name="p_塩基群">手の塩基</param>
@@ -778,7 +793,7 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <param name="p_信頼の上限">信頼できる k-mer でも、出現回数がこれ以下なら控えと同じに扱う</param>
         /// <param name="p_Is頭が要る">手の最初の塩基で終わる k-mer が控えに足りなければ見ないか (挿入・欠失は継ぎ目の k-mer が出ること。読み誤りの欠けた所で数を数えずに済ませる)</param>
         /// <returns>和と、足した塩基で終わる k-mer がどれも控えに C_控えの下限 回以上出るか (本道が先に足りなければ null)</returns>
-        private static (ulong A_和, bool A_Is全部出る)? Get_手の和(byte[] p_道, int p_長さ, byte[] p_塩基列, int p_位置, byte[] p_塩基群, int p_進み, TrustedKmerIndex p_索引, double p_信頼の上限, bool p_Is頭が要る = false)
+        private static (ulong A_和, bool A_Is全部出る)? Get_手の和(byte[] p_道, int p_長さ, 両向きのkmer p_末尾, byte[] p_塩基列, int p_位置, byte[] p_塩基群, int p_進み, TrustedKmerIndex p_索引, double p_信頼の上限, bool p_Is頭が要る = false)
         {
             var l_k長 = p_索引.A_k長;
             var l_先の始まり = p_位置 + p_進み;
@@ -791,9 +806,11 @@ namespace Tsugiki.Cores.UnitigBuilding
             p_塩基群.CopyTo(p_道, p_長さ);
             p_塩基列.AsSpan(l_先の始まり, l_先).CopyTo(p_道.AsSpan(p_長さ + p_塩基群.Length));
             var (l_和, l_Is全部出る) = (0UL, true);
+            var l_値 = p_末尾;
             for (var l_終わり = p_長さ; l_終わり < p_長さ + p_塩基群.Length + l_先; l_終わり++)
             {
-                var l_回数 = Get_少数側の回数(p_道.AsSpan(l_終わり - l_k長 + 1, l_k長), p_索引, p_信頼の上限) ?? 0UL;
+                l_値 = Get_次の値(l_値, p_道[l_終わり], l_k長);
+                var l_回数 = Get_少数側の回数(p_道.AsSpan(l_終わり - l_k長 + 1, l_k長), l_値, p_索引, p_信頼の上限) ?? 0UL;
                 if (p_Is頭が要る && l_終わり == p_長さ && l_回数 < C_控えの下限)
                 {
                     return null;
@@ -811,20 +828,22 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// </summary>
         /// <param name="p_道">ここまでの少数側の道 (塩基 ID。長さの後ろを作業に使う)</param>
         /// <param name="p_長さ">ここまでの道の長さ</param>
+        /// <param name="p_末尾">ここまでの道の末尾の k-mer</param>
         /// <param name="p_索引">信頼できる k-mer 集合</param>
         /// <param name="p_信頼の上限">信頼できる k-mer でも、出現回数がこれ以下なら控えと同じに扱う</param>
         /// <returns>挿入の手 (本道は進めない)</returns>
-        private static IEnumerable<(byte[] A_塩基群, int A_進み)> Get_長い挿入群(byte[] p_道, int p_長さ, TrustedKmerIndex p_索引, double p_信頼の上限)
+        private static IEnumerable<(byte[] A_塩基群, int A_進み)> Get_長い挿入群(byte[] p_道, int p_長さ, 両向きのkmer p_末尾, TrustedKmerIndex p_索引, double p_信頼の上限)
         {
             var l_k長 = p_索引.A_k長;
             var l_塩基群 = new List<byte>();
+            var l_末尾 = p_末尾;
             for (var l_長さ = 1; l_長さ <= C_挿入欠失の最長; l_長さ++)
             {
                 var (l_取る塩基, l_最多) = ((byte)0, 0UL);
                 for (var l_塩基 = Consts.塩基ID.A; l_塩基 <= Consts.塩基ID.T; l_塩基++)
                 {
                     p_道[p_長さ + l_長さ - 1] = l_塩基;
-                    var l_回数 = Get_少数側の回数(p_道.AsSpan(p_長さ + l_長さ - l_k長, l_k長), p_索引, p_信頼の上限) ?? 0UL;
+                    var l_回数 = Get_少数側の回数(p_道.AsSpan(p_長さ + l_長さ - l_k長, l_k長), Get_次の値(l_末尾, l_塩基, l_k長), p_索引, p_信頼の上限) ?? 0UL;
                     if (l_回数 > l_最多)
                     {
                         (l_取る塩基, l_最多) = (l_塩基, l_回数);
@@ -837,6 +856,7 @@ namespace Tsugiki.Cores.UnitigBuilding
                 }
 
                 p_道[p_長さ + l_長さ - 1] = l_取る塩基;
+                l_末尾 = Get_次の値(l_末尾, l_取る塩基, l_k長);
                 l_塩基群.Add(l_取る塩基);
                 if (l_長さ >= 2)
                 {
@@ -893,10 +913,12 @@ namespace Tsugiki.Cores.UnitigBuilding
             var l_k長 = p_索引.A_k長;
             var l_塩基列 = Util.V_変換_塩基列(p_道);
             var l_回数 = new List<ulong>();
+            両向きのkmer l_値 = default;
             for (var l_位置 = 0; l_位置 + l_k長 <= l_塩基列.Length; l_位置++)
             {
                 var l_kmer = l_塩基列.AsSpan(l_位置, l_k長);
-                l_回数.Add(p_Is控え ? Get_少数側の回数(l_kmer, p_索引, p_信頼の上限) ?? 0UL : p_索引.Get_カバレッジ(l_kmer));
+                l_値 = l_位置 == 0 ? Get_値(l_kmer) : Get_次の値(l_値, l_kmer[^1], l_k長);
+                l_回数.Add(p_Is控え ? Get_少数側の回数(l_kmer, l_値, p_索引, p_信頼の上限) ?? 0UL : Get_信頼の回数(l_kmer, l_値, p_索引));
             }
 
             l_回数.Sort();
@@ -907,18 +929,83 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// 少数側の道の k-mer の出現回数 (控えの回数。信頼できる k-mer なら、出現回数が上限以下のときだけその回数)
         /// </summary>
         /// <param name="p_kmer">k-mer</param>
+        /// <param name="p_値">その k-mer を詰めた値</param>
         /// <param name="p_索引">信頼できる k-mer 集合</param>
         /// <param name="p_信頼の上限">信頼できる k-mer を控えと同じに扱う出現回数の上限</param>
         /// <returns>回数 (上限を超える信頼できる k-mer なら null)</returns>
-        private static ulong? Get_少数側の回数(Span<byte> p_kmer, TrustedKmerIndex p_索引, double p_信頼の上限)
+        private static ulong? Get_少数側の回数(Span<byte> p_kmer, 両向きのkmer p_値, TrustedKmerIndex p_索引, double p_信頼の上限)
         {
-            if (!p_索引.Haskmer(p_kmer))
+            if (!Is信頼(p_kmer, p_値, p_索引))
             {
-                return p_索引.Get_控えカバレッジ(p_kmer);
+                return Get_控えの回数(p_kmer, p_値, p_索引);
             }
 
-            var l_回数 = p_索引.Get_カバレッジ(p_kmer);
+            var l_回数 = Get_信頼の回数(p_kmer, p_値, p_索引);
             return l_回数 <= p_信頼の上限 ? l_回数 : null;
+        }
+
+        /// <summary>
+        /// k-mer を詰めた値を作る
+        /// </summary>
+        /// <param name="p_kmer">k-mer (塩基 ID)</param>
+        /// <returns>詰めた値 (C_ずらして引くkの上限 より長ければ使わないので空)</returns>
+        private static 両向きのkmer Get_値(ReadOnlySpan<byte> p_kmer)
+        {
+            if (p_kmer.Length > C_ずらして引くkの上限)
+            {
+                return default;
+            }
+
+            var l_順 = TrustedKmerIndex.Get_パック_中(p_kmer);
+            return new 両向きのkmer(l_順, TrustedKmerIndex.Get_逆相補_中(l_順, p_kmer.Length));
+        }
+
+        /// <summary>
+        /// 後ろに 1 塩基進めた k-mer の、詰めた値を作る
+        /// </summary>
+        /// <param name="p_値">前の k-mer の値</param>
+        /// <param name="p_塩基">足す塩基 (塩基 ID)</param>
+        /// <param name="p_k長">k 長</param>
+        /// <returns>詰めた値 (C_ずらして引くkの上限 より長ければ使わないので空)</returns>
+        private static 両向きのkmer Get_次の値(両向きのkmer p_値, byte p_塩基, int p_k長)
+        {
+            return p_k長 > C_ずらして引くkの上限 ? default : p_値.Get_次(p_塩基 - 1, p_k長);
+        }
+
+        /// <summary>
+        /// 信頼できる k-mer か
+        /// </summary>
+        /// <param name="p_kmer">k-mer</param>
+        /// <param name="p_値">その k-mer を詰めた値</param>
+        /// <param name="p_索引">信頼できる k-mer 集合</param>
+        /// <returns>信頼できるなら真</returns>
+        private static bool Is信頼(Span<byte> p_kmer, 両向きのkmer p_値, TrustedKmerIndex p_索引)
+        {
+            return p_kmer.Length > C_ずらして引くkの上限 ? p_索引.Haskmer(p_kmer) : p_索引.Haskmer_正規形(0, p_値.A_正規);
+        }
+
+        /// <summary>
+        /// 信頼できる k-mer としての出現回数
+        /// </summary>
+        /// <param name="p_kmer">k-mer</param>
+        /// <param name="p_値">その k-mer を詰めた値</param>
+        /// <param name="p_索引">信頼できる k-mer 集合</param>
+        /// <returns>回数 (なければ 0)</returns>
+        private static ulong Get_信頼の回数(Span<byte> p_kmer, 両向きのkmer p_値, TrustedKmerIndex p_索引)
+        {
+            return p_kmer.Length > C_ずらして引くkの上限 ? p_索引.Get_カバレッジ(p_kmer) : p_索引.Get_カバレッジ_正規形(0, p_値.A_正規);
+        }
+
+        /// <summary>
+        /// 控えの k-mer としての出現回数
+        /// </summary>
+        /// <param name="p_kmer">k-mer</param>
+        /// <param name="p_値">その k-mer を詰めた値</param>
+        /// <param name="p_索引">信頼できる k-mer 集合</param>
+        /// <returns>回数 (なければ 0)</returns>
+        private static ulong Get_控えの回数(Span<byte> p_kmer, 両向きのkmer p_値, TrustedKmerIndex p_索引)
+        {
+            return p_kmer.Length > C_ずらして引くkの上限 ? p_索引.Get_控えカバレッジ(p_kmer) : p_索引.Get_控えカバレッジ_正規形(0, p_値.A_正規);
         }
 
         /// <summary>
@@ -951,11 +1038,13 @@ namespace Tsugiki.Cores.UnitigBuilding
             var l_k長 = p_索引.A_k長;
             var l_塩基列 = Util.V_変換_塩基列(p_道);
             var l_数 = 0;
+            両向きのkmer l_値 = default;
             p_Has信頼 = false;
             for (var l_位置 = 0; l_位置 + l_k長 <= l_塩基列.Length; l_位置++)
             {
                 var l_kmer = l_塩基列.AsSpan(l_位置, l_k長);
-                if (Get_少数側の回数(l_kmer, p_索引, p_信頼の上限) is not { } l_回数)
+                l_値 = l_位置 == 0 ? Get_値(l_kmer) : Get_次の値(l_値, l_kmer[^1], l_k長);
+                if (Get_少数側の回数(l_kmer, l_値, p_索引, p_信頼の上限) is not { } l_回数)
                 {
                     p_Has信頼 = true;
                     return l_数;

@@ -1,4 +1,5 @@
-﻿using System.Buffers;
+﻿using System.Buffers.Binary;
+using System.Buffers;
 using System.Collections.Concurrent;
 using Tsugiki.Commons;
 using Tsugiki.Models.Foundation;
@@ -484,11 +485,11 @@ namespace Tsugiki.Utilities
             var l_索引 = new TrustedKmerIndex(this._k長);
             if (this._Is小経路使用)
             {
-                l_索引._信頼kmer_小 = this._控えkmer_小?.Where(x => x.Value >= p_下限 && !this._信頼kmer_小!.ContainsKey(x.Key)).ToDictionary() ?? [];
+                l_索引._信頼kmer_小 = this._控えkmer_小?.Where(x => x.Value >= p_下限 && !this._信頼kmer_小!.ContainsKey(x.Key)).ToDictionary(KmerComparer.S_共通) ?? [];
             }
             else if (this._Is中経路使用)
             {
-                l_索引._信頼kmer_中 = this._控えkmer_中?.Where(x => x.Value >= p_下限 && !this._信頼kmer_中!.ContainsKey(x.Key)).ToDictionary() ?? [];
+                l_索引._信頼kmer_中 = this._控えkmer_中?.Where(x => x.Value >= p_下限 && !this._信頼kmer_中!.ContainsKey(x.Key)).ToDictionary(KmerComparer.S_共通) ?? [];
             }
             else if (this._Is長経路使用)
             {
@@ -596,13 +597,9 @@ namespace Tsugiki.Utilities
         /// <returns></returns>
         public static UInt128 Get_パック_中(ReadOnlySpan<byte> p_kmer)
         {
-            UInt128 l_値 = 0;
-            foreach (var l_塩基ID in p_kmer)
-            {
-                l_値 = (l_値 << 2) | (UInt128)(l_塩基ID - 1);
-            }
-
-            return l_値;
+            // 128 ビットの桁送りは重いので、後ろの 32 塩基と、その前を 64 ビットずつ詰める
+            var l_境 = Math.Max(0, p_kmer.Length - 32);
+            return new UInt128(Get_パック_小(p_kmer[..l_境]), Get_パック_小(p_kmer[l_境..]));
         }
 
         /// <summary>
@@ -1136,16 +1133,7 @@ namespace Tsugiki.Utilities
         /// <returns></returns>
         internal static ulong Get_逆相補_小(ulong p_パック済み, int p_長さ)
         {
-            var l_残り = p_パック済み;
-            var l_結果 = 0UL;
-            for (var l_位置 = 0; l_位置 < p_長さ; l_位置++)
-            {
-                var l_コドン = l_残り & 0x3UL;
-                l_結果 = (l_結果 << 2) | (l_コドン ^ 0x3UL);
-                l_残り >>= 2;
-            }
-
-            return l_結果;
+            return Get_逆相補_32塩基(p_パック済み) >> (64 - (2 * p_長さ));
         }
 
         /// <summary>
@@ -1156,16 +1144,20 @@ namespace Tsugiki.Utilities
         /// <returns></returns>
         internal static UInt128 Get_逆相補_中(UInt128 p_パック済み, int p_長さ)
         {
-            var l_残り = p_パック済み;
-            UInt128 l_結果 = 0;
-            for (var l_位置 = 0; l_位置 < p_長さ; l_位置++)
-            {
-                var l_コドン = l_残り & 3;
-                l_結果 = (l_結果 << 2) | (l_コドン ^ 3);
-                l_残り >>= 2;
-            }
+            return new UInt128(Get_逆相補_32塩基((ulong)p_パック済み), Get_逆相補_32塩基((ulong)(p_パック済み >> 64))) >> (128 - (2 * p_長さ));
+        }
 
-            return l_結果;
+        /// <summary>
+        /// 64 ビットいっぱいの 32 塩基とみて、逆相補を作る (短い k-mer は、上の余りが下に回るので、呼ぶ側が右へ詰めて落とす)
+        /// </summary>
+        /// <param name="p_パック済み">詰めた値</param>
+        /// <returns>逆相補</returns>
+        private static ulong Get_逆相補_32塩基(ulong p_パック済み)
+        {
+            // 相補は全ビットの反転。並びは、バイト、その中の 4 ビット、その中の 2 ビットの順に入れ替えると逆になる
+            var l_値 = BinaryPrimitives.ReverseEndianness(~p_パック済み);
+            l_値 = ((l_値 >> 4) & 0x0F0F_0F0F_0F0F_0F0FUL) | ((l_値 & 0x0F0F_0F0F_0F0F_0F0FUL) << 4);
+            return ((l_値 >> 2) & 0x3333_3333_3333_3333UL) | ((l_値 & 0x3333_3333_3333_3333UL) << 2);
         }
 
         #endregion

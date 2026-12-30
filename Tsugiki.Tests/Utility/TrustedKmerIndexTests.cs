@@ -124,6 +124,40 @@ namespace Tsugiki.Tests.Utility
         #region 公開メソッド
 
         /// <summary>
+        /// 詰めた値と逆相補が、1 塩基ずつ作った値と同じになる
+        /// </summary>
+        /// <param name="p_k長">k 長</param>
+        [Theory]
+        [InlineData(1)]
+        [InlineData(31)]
+        [InlineData(32)]
+        [InlineData(33)]
+        [InlineData(63)]
+        [InlineData(64)]
+        public void 詰めた値と逆相補は1塩基ずつ作った値と同じ(int p_k長)
+        {
+            var l_乱数 = new Random(p_k長);
+            for (var l_回 = 0; l_回 < 200; l_回++)
+            {
+                var l_kmer = Enumerable.Range(0, p_k長).Select(_ => (byte)l_乱数.Next(Consts.塩基ID.A, Consts.塩基ID.T + 1)).ToArray();
+                UInt128 l_順 = 0;
+                UInt128 l_逆 = 0;
+                for (var l_位置 = 0; l_位置 < p_k長; l_位置++)
+                {
+                    l_順 = (l_順 << 2) | (UInt128)(l_kmer[l_位置] - 1);
+                    l_逆 = (l_逆 << 2) | (UInt128)(4 - l_kmer[p_k長 - 1 - l_位置]);
+                }
+
+                Assert.Equal(l_順, TrustedKmerIndex.Get_パック_中(l_kmer));
+                Assert.Equal(l_逆, TrustedKmerIndex.Get_逆相補_中(l_順, p_k長));
+                if (p_k長 <= 32)
+                {
+                    Assert.Equal((ulong)l_逆, TrustedKmerIndex.Get_逆相補_小((ulong)l_順, p_k長));
+                }
+            }
+        }
+
+        /// <summary>
         /// 索引は渡された k で数え、広域の設定の k には左右されない
         /// </summary>
         [Fact]
