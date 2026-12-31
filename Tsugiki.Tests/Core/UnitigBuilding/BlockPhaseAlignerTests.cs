@@ -79,7 +79,7 @@ namespace Tsugiki.Tests.Core.UnitigBuilding
             var l_株A = Get_乱数配列(600, 71);
             var l_株B = Get_置換(l_株A, 250, 330);
             var l_本体 = p_Is食い違う ? Get_置換(l_株A, 330) : l_株A;
-            List<変異の泡> l_変異群 = [Get_記録(l_本体, l_株B, 250, 251, 1, 13, 7), Get_記録(l_本体, p_Is食い違う ? l_株A : l_株B, 330, 331, 2, 11, 10)];
+            List<変異の泡> l_変異群 = [Get_記録(l_本体, l_株B, 250, 251, 1, 13, 7), Get_記録(l_本体, p_Is食い違う ? l_株A : l_株B, 330, 331, 2, 13, 7)];
             List<string> l_unitig群 = [l_本体];
             var l_ライブラリ = this.Get_間隔のライブラリ(p_間隔, (l_株A, p_本数), (l_株B, p_本数), (Get_置換(l_株A, 250), p_ほかの本数), (Get_置換(l_株A, 330), p_ほかの本数));
             Assert.Same(l_変異群, BlockPhaseAligner.Get_そろえた変異(ref l_unitig群, l_変異群, l_ライブラリ, 1));
@@ -208,6 +208,83 @@ namespace Tsugiki.Tests.Core.UnitigBuilding
 
             Assert.Equal(p_Is逆 ? Util.V_逆相補(l_株C) : l_株C, Assert.Single(l_unitig群));
             Assert.Equal(4, l_結果.Count);
+        }
+
+        /// <summary>
+        /// 株が半々に近いブロックは、断片が少なくてもそろえる。相のブロックの番号はまとめない
+        /// </summary>
+        /// <param name="p_少数側">次のブロックの少数側の断片の数 (本体は 20)</param>
+        /// <param name="p_Isそろえる">そろえるか</param>
+        [Theory]
+        [InlineData(19, true)]
+        [InlineData(9, false)]
+        public void 半々に近ければ断片が少なくてもそろえる(int p_少数側, bool p_Isそろえる)
+        {
+            var l_株A = Get_乱数配列(600, 77);
+            var l_株B = Get_置換(l_株A, 250, 330);
+            var l_本体 = Get_置換(l_株A, 330);
+            List<変異の泡> l_変異群 = [Get_記録(l_本体, l_株B, 250, 251, 1, 30, 10), Get_記録(l_本体, l_株A, 330, 331, 2, 20, p_少数側)];
+            List<string> l_unitig群 = [l_本体];
+
+            // 両方を読むリードは、株 A の 1 本だけ
+            var l_結果 = BlockPhaseAligner.Get_そろえた変異(ref l_unitig群, l_変異群, this.Get_ライブラリ((l_株A[215..365], 1)), 1);
+
+            Assert.Equal(p_Isそろえる ? l_株A : l_本体, Assert.Single(l_unitig群));
+            Assert.Equal([1, 2], l_結果.Select(static x => x.A_相のブロック!.Value).Order());
+            if (p_Isそろえる)
+            {
+                var l_次 = l_結果.Single(static x => x.A_相のブロック == 2);
+                Assert.Equal((19D, 20D, true), (l_次.A_多数側の深さ, l_次.A_少数側の深さ, l_次.A_Is同点));
+                Assert.Contains(l_次.A_少数側の道, l_本体, StringComparison.Ordinal);
+            }
+        }
+
+        /// <summary>
+        /// 端の違いを読み誤ったリードでも、ブロックの中のほかの違いを読んでいれば従う。道が 3 本のブロックは変えない
+        /// </summary>
+        /// <param name="p_Is道が3本">次のブロックに、もう 1 本の少数側があるか</param>
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void 端でない違いでもそろえる(bool p_Is道が3本)
+        {
+            var l_株A = Get_乱数配列(600, 78);
+            var l_株B = Get_置換(l_株A, 240, 275, 330);
+            var l_本体 = Get_置換(l_株A, 330);
+            List<変異の泡> l_変異群 = [Get_記録(l_本体, l_株B, 240, 276, 1, 30, 28), Get_記録(l_本体, l_株A, 330, 331, 2, 20, 19)];
+            if (p_Is道が3本)
+            {
+                l_変異群.Add(l_変異群[1] with { A_少数側の道 = Get_置換(l_変異群[1].A_少数側の道, C_前後 + 1), A_少数側の深さ = 5D });
+            }
+
+            // 275 のすぐ隣 (279) を読み誤っていて、端の窓とは合わない
+            List<string> l_unitig群 = [l_本体];
+            _ = BlockPhaseAligner.Get_そろえた変異(ref l_unitig群, l_変異群, this.Get_ライブラリ((Get_置換(l_株A, 279)[205..355], 1)), 1);
+            Assert.Equal(p_Is道が3本 ? l_本体 : l_株A, Assert.Single(l_unitig群));
+        }
+
+        /// <summary>
+        /// 少ない断片の並びは、9 割以上が同じ並びのときだけ使う
+        /// </summary>
+        /// <param name="p_同じ">本体どうし、または少数側どうしの断片の数</param>
+        /// <param name="p_食い違い">本体と少数側の断片の数</param>
+        /// <param name="p_正解">本体どうしが別々の株か (決められなければ null)</param>
+        [Theory]
+        [InlineData(0, 0, null)]
+        [InlineData(1, 0, false)]
+        [InlineData(0, 1, true)]
+        [InlineData(1, 1, null)]
+        [InlineData(1, 8, null)]
+        [InlineData(1, 9, true)]
+        public void 少ない断片の並びを決める(int p_同じ, int p_食い違い, bool? p_正解)
+        {
+            var l_数え = new BlockPhaseAligner.道の組の数え();
+            for (var l_番 = 0; l_番 < p_同じ + p_食い違い; l_番++)
+            {
+                l_数え.V_足す(l_番 % 2, l_番 < p_同じ ? l_番 % 2 : 1 - (l_番 % 2), l_番, true);
+            }
+
+            Assert.Equal(p_正解, BlockPhaseAligner.Get_弱いつながり(l_数え)?.A_Is食い違う);
         }
 
         #endregion

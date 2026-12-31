@@ -13,6 +13,7 @@ namespace Tsugiki.Cores.UnitigBuilding
     /// バブル・もつれ・広いもつれ・浅いバブルは別々の段で通すので、種類の違うものが隣り合うと、リードがそろっていても別々に多い道を選び、本体が実在しない株の組み合わせになる。
     /// 繋ぐ段がすべて済んだ後に、隣り合うブロックの違いを両方読む断片 (リード対) を数え、2 つの株にきれいに分かれる所だけを見直す。
     /// 少数側が 2 本以上あるブロックは、本体の道か、それ以外かの 2 つにまとめて見る。2 つに割れない所は決められないので変えない。そろえたブロックでは、今までの本体の道を少数側として残す (潰さず切る)。
+    /// 2 つの株が半々に近いブロックは、断片が少なくても、食い違いのない断片の示す株にそろえる (何もしなければ、どちらの株が本体になるかは偶然で決まる)。この弱い繋がりだけでは、同じ相のブロックとは書かない。
     /// </remarks>
     internal static class BlockPhaseAligner
     {
@@ -67,7 +68,11 @@ namespace Tsugiki.Cores.UnitigBuilding
 
             var l_平均リード長 = FastqReader.Get_全ペア塩基列(p_ライブラリ群).Take(C_長さを見る対の数).SelectMany(static x => new[] { x.A_順リード.Length, x.A_逆リード.Length, }).Where(static x => x > 0).DefaultIfEmpty(0).Average();
             var l_表 = Get_窓の表(l_ブロック群, [.. l_組群.SelectMany(static x => new[] { x, x + 1, }).Distinct()], BubblePhaser.C_窓の割合 * l_平均リード長, p_unitig群);
-            var l_数え = Get_数え(l_表, l_組群, p_ライブラリ群, p_スレッド数);
+
+            // どちらかが半々に近い、道が 2 本ずつの組は、端の違いだけでなく、ブロックの中のどの違いを読む断片も数えておく
+            List<int> l_弱い組群 = [.. l_組群.Where(x => (l_ブロック群[x].A_Is同点 || l_ブロック群[x + 1].A_Is同点) && l_ブロック群[x].A_少数側群.Count == 1 && l_ブロック群[x + 1].A_少数側群.Count == 1)];
+            V_全体の窓を足す(l_表, l_ブロック群, [.. l_弱い組群.SelectMany(static x => new[] { x, x + 1, }).Distinct()], p_unitig群);
+            var (l_数え, l_弱い数え) = Get_数え(l_表, l_組群, l_弱い組群, p_ライブラリ群, p_スレッド数);
 
             foreach (var (l_番, l_組) in l_数え.OrderBy(static x => x.Key))
             {
@@ -78,13 +83,21 @@ namespace Tsugiki.Cores.UnitigBuilding
             Dictionary<int, int> l_入れ替え = [];
             Dictionary<int, (int A_少数側, int A_番号, double A_通す数, double A_残す数)> l_まとめ = [];
             Dictionary<int, (double A_断片の合計, int A_番号の合計)> l_決めた鎖 = [];
-            List<(int A_ブロック, int A_少数側, bool A_Is別の株)> l_鎖 = [];
+            List<鎖の要素> l_鎖 = [];
             for (var l_番 = 0; l_番 < l_ブロック群.Count; l_番++)
             {
-                if (!l_数え.TryGetValue(l_番, out var l_組) || Get_つながり(l_組) is not { } l_つながり)
+                var l_組 = l_数え.GetValueOrDefault(l_番);
+                var l_強い = l_組 is null ? null : Get_つながり(l_組);
+                var l_弱い = l_強い is null && l_弱い数え.TryGetValue(l_番, out var l_弱い組) ? Get_弱いつながり(l_弱い組) : null;
+                if ((l_強い ?? l_弱い) is not { } l_つながり)
                 {
                     V_締める();
                     continue;
+                }
+
+                if (l_弱い is not null)
+                {
+                    Logger.V_出力_そのまま(FormattableString.Invariant($"[Debug] 相のブロック {l_ブロック群[l_番].A_番号} と {l_ブロック群[l_番 + 1].A_番号} は、少ない断片の並びに従う ({string.Join(' ', l_弱い数え[l_番].A_数.OrderBy(static x => x.Key).Select(static x => $"{x.Key.A_前}-{x.Key.A_次}:{x.Value}"))})"));
                 }
 
                 if (l_鎖.Count > 0 && l_鎖[^1].A_少数側 != l_つながり.A_前の少数側)
@@ -94,10 +107,10 @@ namespace Tsugiki.Cores.UnitigBuilding
 
                 if (l_鎖.Count == 0)
                 {
-                    l_鎖.Add((l_番, l_つながり.A_前の少数側, false));
+                    l_鎖.Add(new 鎖の要素(l_番, l_つながり.A_前の少数側, false, false));
                 }
 
-                l_鎖.Add((l_番 + 1, l_つながり.A_次の少数側, l_鎖[^1].A_Is別の株 != l_つながり.A_Is食い違う));
+                l_鎖.Add(new 鎖の要素(l_番 + 1, l_つながり.A_次の少数側, l_鎖[^1].A_Is別の株 != l_つながり.A_Is食い違う, l_強い is null));
             }
 
             V_締める();
@@ -107,20 +120,13 @@ namespace Tsugiki.Cores.UnitigBuilding
             {
                 if (l_鎖.Any(static x => x.A_Is別の株))
                 {
-                    // 株ごとの断片の合計。株 0 は、鎖の最初のブロックで本体になっている株
-                    var l_合計 = new double[2];
-                    foreach (var (l_番, l_少数側, l_Is別の株) in l_鎖)
-                    {
-                        l_合計[l_Is別の株 ? 1 : 0] += l_ブロック群[l_番].A_本体の数;
-                        l_合計[l_Is別の株 ? 0 : 1] += l_ブロック群[l_番].A_少数側群[l_少数側].A_数;
-                    }
+                    var l_合計 = Get_株の合計(l_鎖);
 
                     // 同じ数なら、入れ替えるブロックの少ない株
                     var l_別の数 = l_鎖.Count(static x => x.A_Is別の株);
                     var l_Is別の株を通す = l_合計[1] > l_合計[0] || (l_合計[1] == l_合計[0] && l_別の数 > l_鎖.Count - l_別の数);
-                    var l_番号 = l_鎖.Min(x => l_ブロック群[x.A_ブロック].A_番号);
                     var (l_断片の合計, l_番号の合計) = (l_合計.Sum(), l_鎖.Sum(x => l_ブロック群[x.A_ブロック].A_番号));
-                    foreach (var (l_番, l_少数側, l_Is別の株) in l_鎖)
+                    foreach (var (l_番, l_少数側, l_Is別の株, _) in l_鎖)
                     {
                         // 2 つの鎖に入るブロックは、断片の多い鎖に従う (見る順番、つまり配列の向きで結果を変えない)
                         if (l_決めた鎖.TryGetValue(l_番, out var l_先) && (l_先.A_断片の合計 > l_断片の合計 || (l_先.A_断片の合計 == l_断片の合計 && l_先.A_番号の合計 <= l_番号の合計)))
@@ -130,7 +136,11 @@ namespace Tsugiki.Cores.UnitigBuilding
 
                         l_決めた鎖[l_番] = (l_断片の合計, l_番号の合計);
                         _ = l_入れ替え.Remove(l_番);
-                        l_まとめ[l_番] = (l_少数側, l_番号, l_合計.Max(), l_合計.Min());
+
+                        // 番号と断片の数は、弱い繋がりをまたいでまとめない
+                        var l_区間 = Get_強い区間(l_番);
+                        var l_区間の合計 = Get_株の合計(l_区間);
+                        l_まとめ[l_番] = (l_少数側, l_区間.Min(x => l_ブロック群[x.A_ブロック].A_番号), l_区間の合計[l_Is別の株を通す ? 1 : 0], l_区間の合計[l_Is別の株を通す ? 0 : 1]);
                         if (l_Is別の株 != l_Is別の株を通す)
                         {
                             l_入れ替え[l_番] = l_少数側;
@@ -141,6 +151,28 @@ namespace Tsugiki.Cores.UnitigBuilding
                 }
 
                 l_鎖.Clear();
+            }
+
+            // 株ごとの断片の合計。株 0 は、鎖の最初のブロックで本体になっている株
+            double[] Get_株の合計(List<鎖の要素> p_要素群)
+            {
+                var l_合計 = new double[2];
+                foreach (var (l_番, l_少数側, l_Is別の株, _) in p_要素群)
+                {
+                    l_合計[l_Is別の株 ? 1 : 0] += l_ブロック群[l_番].A_本体の数;
+                    l_合計[l_Is別の株 ? 0 : 1] += l_ブロック群[l_番].A_少数側群[l_少数側].A_数;
+                }
+
+                return l_合計;
+            }
+
+            // 鎖の中で、弱い繋がりをまたがずに届く所
+            List<鎖の要素> Get_強い区間(int p_番)
+            {
+                var l_位置 = l_鎖.FindIndex(x => x.A_ブロック == p_番);
+                var l_始まり = l_鎖.FindLastIndex(l_位置, static x => x.A_Is弱い);
+                var l_終わり = l_鎖.FindIndex(l_位置 + 1, static x => x.A_Is弱い);
+                return l_鎖[Math.Max(0, l_始まり)..(l_終わり < 0 ? l_鎖.Count : l_終わり)];
             }
         }
 
@@ -177,6 +209,21 @@ namespace Tsugiki.Cores.UnitigBuilding
             {
                 return l_数.Where(x => x.Key != (0, 0) && p_条件(x.Key)).OrderByDescending(static x => x.Value).ThenBy(static x => x.Key).First().Key;
             }
+        }
+
+        /// <summary>
+        /// 連鎖と認めるほど断片のない組で、少ない断片が示す並びを決める (どちらかのブロックで 2 つの株が半々に近いときだけ使う)
+        /// </summary>
+        /// <remarks>
+        /// 半々に近ければ、どちらの株が本体になったかは偶然で決まっている。株をまたいだ断片は 1% に満たないので、1 本でも、従う方が偶然より当たる。
+        /// </remarks>
+        /// <param name="p_数え">道が 2 本ずつの組の、道の組ごとの断片の数え (道 0 が本体)</param>
+        /// <returns><see cref="Get_つながり"/> と同じ形。断片の 9 割以上が同じ並びでなければ null</returns>
+        public static (int A_前の少数側, int A_次の少数側, bool A_Is食い違う)? Get_弱いつながり(道の組の数え p_数え)
+        {
+            var l_合計 = p_数え.A_数.Values.Sum();
+            var l_食い違い = p_数え.A_数.Where(static x => x.Key.A_前 != x.Key.A_次).Sum(static x => x.Value);
+            return l_合計 > 0 && Math.Max(l_食い違い, l_合計 - l_食い違い) >= BubblePhaser.C_対角の割合の下限 * l_合計 ? (0, 0, l_食い違い > l_合計 - l_食い違い) : null;
         }
 
         #endregion
@@ -314,7 +361,7 @@ namespace Tsugiki.Cores.UnitigBuilding
                     foreach (var l_同じ in Enumerable.Range(0, l_道群.Count).GroupBy(x => l_端群[x], StringComparer.Ordinal))
                     {
                         var l_道 = l_同じ.OrderByDescending(x => x == 0 ? double.MaxValue : l_ブロック.A_少数側群[x - 1].A_数).ThenBy(static x => x).First();
-                        V_足す(new 窓(l_番, l_側, l_道, l_同じ.Key, true));
+                        V_窓を足す(l_表, new 窓(l_番, l_側, l_道, l_同じ.Key, true));
                     }
                 }
             }
@@ -333,24 +380,59 @@ namespace Tsugiki.Cores.UnitigBuilding
             }
 
             return l_表;
+        }
 
-            void V_足す(窓 p_窓)
+        /// <summary>
+        /// ブロックの 2 本の道の、片方だけにある窓をすべて表に足す (配列の中に 2 回以上出る窓は使わない)
+        /// </summary>
+        /// <param name="p_表">窓の表 (ここが変わる)</param>
+        /// <param name="p_ブロック群">ブロック</param>
+        /// <param name="p_使う番号群">足すブロックの番号 (道が 2 本のもの)</param>
+        /// <param name="p_unitig群">配列</param>
+        private static void V_全体の窓を足す(Dictionary<ulong, List<窓>> p_表, List<ブロック> p_ブロック群, List<int> p_使う番号群, List<string> p_unitig群)
+        {
+            Dictionary<ulong, List<窓>> l_足す = new(KmerComparer.S_共通);
+            foreach (var l_番 in p_使う番号群)
             {
-                foreach (var l_窓 in new[] { p_窓, p_窓 with { A_配列 = Util.V_逆相補(p_窓.A_配列), A_Is順 = false }, })
+                List<string>[] l_窓群 = [.. new[] { p_ブロック群[l_番].A_本体, p_ブロック群[l_番].A_少数側群[0].A_配列, }.Select(static x => Enumerable.Range(0, Math.Max(0, x.Length - BubblePhaser.C_窓の長さ + 1)).Select(y => x.Substring(y, BubblePhaser.C_窓の長さ)).ToList())];
+                for (var l_道 = 0; l_道 < l_窓群.Length; l_道++)
                 {
-                    if (l_窓.A_配列.Length < BubblePhaser.C_窓の長さ || ReadStartCounter.Get_詰めた値(l_窓.A_配列, 0, BubblePhaser.C_窓の長さ) is not { } l_値)
+                    HashSet<string> l_もう一方 = [.. l_窓群[1 - l_道].SelectMany(static x => new[] { x, Util.V_逆相補(x), })];
+                    foreach (var l_配列 in l_窓群[l_道].Where(x => !l_もう一方.Contains(x)).Distinct(StringComparer.Ordinal))
                     {
-                        continue;
+                        V_窓を足す(l_足す, new 窓(l_番, 窓の側.全体, l_道, l_配列, true));
                     }
-
-                    if (!l_表.TryGetValue(l_値, out var l_一覧))
-                    {
-                        l_一覧 = [];
-                        l_表[l_値] = l_一覧;
-                    }
-
-                    l_一覧.Add(l_窓);
                 }
+            }
+
+            var l_使わない = p_unitig群.SelectMany(x => Get_当たり(l_足す, x)).GroupBy(static x => (x.A_窓.A_ブロック, UnitigBuilder.Get_正規向き(x.A_窓.A_配列))).Where(static x => x.Count() > 1).Select(static x => x.Key).ToHashSet();
+            foreach (var l_窓 in l_足す.Values.SelectMany(static x => x).Where(x => x.A_Is順 && !l_使わない.Contains((x.A_ブロック, UnitigBuilder.Get_正規向き(x.A_配列)))))
+            {
+                V_窓を足す(p_表, l_窓);
+            }
+        }
+
+        /// <summary>
+        /// 窓を、両方の向きで表に足す
+        /// </summary>
+        /// <param name="p_表">窓の表 (ここが変わる)</param>
+        /// <param name="p_窓">配列の向きの窓</param>
+        private static void V_窓を足す(Dictionary<ulong, List<窓>> p_表, 窓 p_窓)
+        {
+            foreach (var l_窓 in new[] { p_窓, p_窓 with { A_配列 = Util.V_逆相補(p_窓.A_配列), A_Is順 = false }, })
+            {
+                if (l_窓.A_配列.Length < BubblePhaser.C_窓の長さ || ReadStartCounter.Get_詰めた値(l_窓.A_配列, 0, BubblePhaser.C_窓の長さ) is not { } l_値)
+                {
+                    continue;
+                }
+
+                if (!p_表.TryGetValue(l_値, out var l_一覧))
+                {
+                    l_一覧 = [];
+                    p_表[l_値] = l_一覧;
+                }
+
+                l_一覧.Add(l_窓);
             }
         }
 
@@ -397,12 +479,14 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// </summary>
         /// <param name="p_表">窓の表</param>
         /// <param name="p_組群">組 (前のブロックの番号。次のブロックはその次の番号)</param>
+        /// <param name="p_弱い組群">ブロックの中のどの違いを読む断片も数える組</param>
         /// <param name="p_ライブラリ群">ライブラリ</param>
         /// <param name="p_スレッド数">スレッド数</param>
-        /// <returns>前のブロックの番号 → 数え</returns>
-        private static Dictionary<int, 道の組の数え> Get_数え(Dictionary<ulong, List<窓>> p_表, List<int> p_組群, IReadOnlyList<(string A_順リード, string A_逆リード)> p_ライブラリ群, int p_スレッド数)
+        /// <returns>前のブロックの番号 → 端の違いで数えたものと、どの違いでも数えたもの</returns>
+        private static (Dictionary<int, 道の組の数え> A_端, Dictionary<int, 道の組の数え> A_全体) Get_数え(Dictionary<ulong, List<窓>> p_表, List<int> p_組群, List<int> p_弱い組群, IReadOnlyList<(string A_順リード, string A_逆リード)> p_ライブラリ群, int p_スレッド数)
         {
             var l_数え = p_組群.ToDictionary(static x => x, static _ => new 道の組の数え());
+            var l_弱い数え = p_弱い組群.ToDictionary(static x => x, static _ => new 道の組の数え());
             foreach (var l_束 in FastqReader.Get_全ペア塩基列(p_ライブラリ群).Chunk(C_まとめる数))
             {
                 var l_当たり群 = new List<(窓 A_窓, int A_位置, bool A_Is順)>?[l_束.Length];
@@ -420,11 +504,16 @@ namespace Tsugiki.Cores.UnitigBuilding
                         {
                             l_組.V_足す(l_前.A_道, l_次.A_道, l_前.A_位置, l_前.A_Is順);
                         }
+
+                        if (l_弱い数え.TryGetValue(l_番, out var l_弱い組) && Get_道(l_当たり, l_番, 窓の側.全体) is { } l_弱い前 && Get_道(l_当たり, l_番 + 1, 窓の側.全体) is { } l_弱い次)
+                        {
+                            l_弱い組.V_足す(l_弱い前.A_道, l_弱い次.A_道, l_弱い前.A_位置, l_弱い前.A_Is順);
+                        }
                     }
                 }
             }
 
-            return l_数え;
+            return (l_数え, l_弱い数え);
 
             static (int A_道, int A_位置, bool A_Is順)? Get_道(List<(窓 A_窓, int A_位置, bool A_Is順)> p_当たり, int p_番, 窓の側 p_側)
             {
@@ -494,7 +583,7 @@ namespace Tsugiki.Cores.UnitigBuilding
                     A_多数側の深さ = l_まとめ.A_通す数,
                     A_少数側の深さ = l_まとめ.A_残す数,
                     A_相のブロック = l_まとめ.A_番号,
-                    A_Is同点 = l_まとめ.A_残す数 >= BubblePhaser.C_同点の割合 * (l_まとめ.A_通す数 + l_まとめ.A_残す数)
+                    A_Is同点 = Math.Min(l_まとめ.A_通す数, l_まとめ.A_残す数) >= BubblePhaser.C_同点の割合 * (l_まとめ.A_通す数 + l_まとめ.A_残す数)
                 };
             }
 
@@ -599,6 +688,11 @@ namespace Tsugiki.Cores.UnitigBuilding
             /// 違う所の終わり
             /// </summary>
             右,
+
+            /// <summary>
+            /// 違う所のどこか
+            /// </summary>
+            全体,
         }
 
         /// <summary>
@@ -678,7 +772,21 @@ namespace Tsugiki.Cores.UnitigBuilding
             /// 違う所の終わり (配列の中の位置、その次)
             /// </summary>
             public int A_終わり => this.A_位置 + this.A_本体.Length - this.A_尾;
+
+            /// <summary>
+            /// 道が 2 本で、どちらの株が多いかを決められないか
+            /// </summary>
+            public bool A_Is同点 => this.A_少数側群.Count == 1 && this.A_少数側群[0].A_数 >= BubblePhaser.C_同点の割合 * (this.A_本体の数 + this.A_少数側群[0].A_数);
         }
+
+        /// <summary>
+        /// 同じ株の道をたどる鎖の中の、ブロック 1 つ
+        /// </summary>
+        /// <param name="A_ブロック">ブロックの番号</param>
+        /// <param name="A_少数側">本体と組になる少数側の番号 (0 から)</param>
+        /// <param name="A_Is別の株">本体が、鎖の最初のブロックの本体と別の株か</param>
+        /// <param name="A_Is弱い">前のブロックと、少ない断片だけで繋がっているか</param>
+        private sealed record 鎖の要素(int A_ブロック, int A_少数側, bool A_Is別の株, bool A_Is弱い);
 
         /// <summary>
         /// 道を見分ける窓
