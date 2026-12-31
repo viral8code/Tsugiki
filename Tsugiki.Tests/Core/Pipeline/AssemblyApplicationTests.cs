@@ -250,6 +250,41 @@ namespace Tsugiki.Tests.Core.Pipeline
             }
         }
 
+        /// <summary>
+        /// 株が何本も混ざって細切れになれば、k を上げて組み直す。k の指定があれば変えない
+        /// </summary>
+        /// <param name="p_Isk指定">k を 63 と指定するか</param>
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void V_株が絡んで細切れならkを上げる(bool p_Isk指定)
+        {
+            const int l_長さ = 6_000;
+            const int l_長いリード長 = 250;
+            var l_乱数 = new Random(C_乱数の種);
+            var l_元 = Enumerable.Range(0, l_長さ).Select(_ => Consts.塩基文字[l_乱数.Next(Consts.塩基文字.Length)]).ToArray();
+
+            // 5 つの株の違いが、平均 40 塩基ほどの間隔で並ぶ
+            List<string> l_株群 = [.. Enumerable.Range(0, 5).Select(_ => new string([.. l_元.Select(x => l_乱数.Next(200) == 0 ? Consts.塩基文字[(Consts.塩基文字.IndexOf(x) + 1 + l_乱数.Next(3)) % 4] : x)]))];
+            List<string>[] l_行群 = [[], []];
+            for (var l_番 = 0; l_番 < 3_000; l_番++)
+            {
+                var l_株 = l_株群[l_番 % l_株群.Count];
+                var l_断片 = l_株.Substring(l_乱数.Next(l_長さ - 450), 450);
+                l_断片 = l_乱数.Next(2) == 0 ? l_断片 : Util.V_逆相補(l_断片);
+                l_行群[0].AddRange([$"@r{l_番}", l_断片[..l_長いリード長], "+", new string(C_品質の文字, l_長いリード長)]);
+                l_行群[1].AddRange([$"@r{l_番}", Util.V_逆相補(l_断片)[..l_長いリード長], "+", new string(C_品質の文字, l_長いリード長)]);
+            }
+
+            var (l_リード1, l_リード2, l_出力先) = (Path.Combine(this._作業ディレクトリ, "m1.fq"), Path.Combine(this._作業ディレクトリ, "m2.fq"), Path.Combine(this._作業ディレクトリ, "mix"));
+            File.WriteAllLines(l_リード1, l_行群[0]);
+            File.WriteAllLines(l_リード2, l_行群[1]);
+            string[] l_足す引数 = p_Isk指定 ? [Consts.引数キー.k長, "63"] : [];
+            Assert.Equal(0, AssemblyApplication.Get_終了コード([Consts.引数キー.リード1のパス, l_リード1, Consts.引数キー.リード2のパス, l_リード2, Consts.引数キー.一時ディレクトリ, l_出力先, .. l_足す引数]));
+
+            Assert.Equal(!p_Isk指定, File.ReadAllText(Path.Combine(l_出力先, "Tsugiki.log")).Contains("k を 63 から 127 に上げて", StringComparison.Ordinal));
+        }
+
         #endregion
 
         #region 内部メソッド

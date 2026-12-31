@@ -13,6 +13,11 @@
         public const int 自動k長の上限 = 63;
 
         /// <summary>
+        /// 株が何本も混ざって細切れになったときに組み直す k 長
+        /// </summary>
+        public const int 細切れのときのk長 = 127;
+
+        /// <summary>
         /// k-mer カウント時にメモリ上へ保持するカウントの総量の既定値の下限 (バイト)
         /// </summary>
         public const long メモリ予算の下限 = 768L * 1_024L * 1_024L;

@@ -102,6 +102,22 @@ namespace Tsugiki.Utilities
         }
 
         /// <summary>
+        /// 細切れになったときに、k を上げて組み直せるか (k とカットオフの指定がなく、リードが十分に長いときだけ)
+        /// </summary>
+        /// <param name="p_引数">実行時引数</param>
+        /// <param name="p_リード長">観測したリード長、分からなければ null</param>
+        /// <returns>組み直せるなら真</returns>
+        public static bool Is上げられる(Parameters p_引数, int? p_リード長)
+        {
+            return !p_引数.A_Isk長明示指定
+                && !p_引数.A_Iskmerカットオフ明示指定
+                && !p_引数.A_Isアンプリコン
+                && p_引数.A_変異の書き方 == 変異の書き方.通す
+                && p_リード長 is { } l_リード長
+                && l_リード長 * C_自動k長のリード長比 >= Consts.細切れのときのk長;
+        }
+
+        /// <summary>
         /// リード長に対する推奨 k 長
         /// </summary>
         /// <param name="p_リード長"></param>

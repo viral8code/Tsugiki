@@ -72,6 +72,11 @@ namespace Tsugiki.Cores.Pipeline
         /// </summary>
         private const string C_小さいkの作業ディレクトリ名 = "kmer_ladder";
 
+        /// <summary>
+        /// k を上げて組み直すときの置き場の名前
+        /// </summary>
+        private const string C_上げたkの作業ディレクトリ名 = "kmer_raised";
+
         #endregion
 
         #region 公開メソッド
@@ -286,6 +291,25 @@ namespace Tsugiki.Cores.Pipeline
         {
             // 組み上げの索引は形を決めたら手放してから、短いリードの拾い直しの索引を作る (2 つを同時に持たない)
             var (l_配列群, l_変異, l_組み上げのファイル群) = Get_形を決めた配列群と変異(p_引数, p_一時ディレクトリ, p_リード長);
+            if (KmerLengthSelector.Is上げられる(p_引数, p_リード長))
+            {
+                // 株が何本も混ざって細切れなら、違いどうしが離れて見えるように k を上げて、初めから組み直す
+                var (l_絡み, l_最長) = TangleDetector.Get_割合(l_配列群, p_引数.A_k長);
+                if (TangleDetector.Is細切れ(l_絡み, l_最長))
+                {
+                    Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] 株が何本も混ざって細切れになったので、k を {p_引数.A_k長} から {Consts.細切れのときのk長} に上げて組み直す (本体の塊の塩基のうち、分かれ道に挟まれた短い配列が {100D * l_絡み:F1}%、最長の配列が {100D * l_最長:F1}%)"));
+                    using var l_計測 = new StageTimer($"raise k={Consts.細切れのときのk長}");
+                    p_引数 = p_引数.Get_kを変えた写し(Consts.細切れのときのk長, 0UL);
+                    var l_置き場 = Path.Combine(p_一時ディレクトリ, C_上げたkの作業ディレクトリ名);
+                    _ = Directory.CreateDirectory(l_置き場);
+                    (l_配列群, l_変異, l_組み上げのファイル群) = Get_形を決めた配列群と変異(p_引数, l_置き場, p_リード長);
+                }
+                else
+                {
+                    Logger.V_出力_そのまま(FormattableString.Invariant($"[Debug] 本体の塊の塩基のうち、分かれ道に挟まれた短い配列は {100D * l_絡み:F1}%、最長の配列は {100D * l_最長:F1}% (k は上げない)"));
+                }
+            }
+
             l_変異 = [.. l_変異, .. Get_短いリードで拾い直した変異(p_引数, p_一時ディレクトリ, l_配列群, l_変異, l_組み上げのファイル群)];
             List<string> l_本体群 = [.. l_配列群.Select(static x => x.A_配列)];
             using (new StageTimer("attach minors"))
@@ -992,7 +1016,7 @@ namespace Tsugiki.Cores.Pipeline
         /// <param name="p_一時ディレクトリ">一時ディレクトリ</param>
         private static void V_削除_中間ファイル(string p_一時ディレクトリ)
         {
-            foreach (var l_名前 in new[] { C_kmer作業ディレクトリ名, C_塩基列控えの置き場所名, C_間引いたリードの置き場所名, C_間引いた後のkmer作業ディレクトリ名, C_残りのkmer作業ディレクトリ名, AdapterTrimmer.C_置き場所名, })
+            foreach (var l_名前 in new[] { C_kmer作業ディレクトリ名, C_塩基列控えの置き場所名, C_間引いたリードの置き場所名, C_間引いた後のkmer作業ディレクトリ名, C_残りのkmer作業ディレクトリ名, C_上げたkの作業ディレクトリ名, AdapterTrimmer.C_置き場所名, })
             {
                 var l_パス = Path.Combine(p_一時ディレクトリ, l_名前);
                 if (Directory.Exists(l_パス))
