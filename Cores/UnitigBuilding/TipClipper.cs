@@ -425,7 +425,7 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <returns>本物の違いとみた泡</returns>
         private static List<変異の泡> Get_変異の泡(ref List<string> p_unitig群, TrustedKmerIndex p_索引, OriginalDepthMeter p_深さ計, bool p_Is多数側を通す)
         {
-            var l_候補 = BubblePopper.Get_泡の候補(p_unitig群, p_索引);
+            var l_候補 = BubblePopper.Get_通す泡の候補(p_unitig群, p_索引.A_k長);
             if (l_候補.Count == 0)
             {
                 return [];

@@ -454,6 +454,12 @@ namespace Tsugiki.Cores.Pipeline
                     l_unitig群 = PairLinkJoiner.Get_繋いだunitig群(l_unitig群, p_引数.A_k長, () => FastqReader.Get_全ペア塩基列(l_対のライブラリ群), x => [.. l_深さ計.Get_深さ群(x).Select(static y => y.A_合計)], out l_対で繋いだ所, l_頭の対群);
                 }
 
+                // 株の違いが長く続いて枝が長くなったバブルを通す (長い反復の 2 つのコピーと同じ形なので、リード対で反復を解いた後に残ったものだけ)
+                using (new StageTimer("phase long bubbles"))
+                {
+                    l_変異 = BubblePhaser.Get_残りを通した変異(ref l_unitig群, p_引数.A_k長, l_深さ計, l_変異, p_引数.A_ライブラリ群, l_数えられない泡, BubblePopper.C_通す泡の長さの倍率);
+                }
+
                 // リードが数本しかない浅い所は、行き止まりの近くのリードだけで、k を下げて辿って繋ぐ
                 using (new StageTimer("small k gaps"))
                 {

@@ -278,14 +278,15 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <param name="p_変異群">泡の記録</param>
         /// <param name="p_ライブラリ群">間引く前のリードのライブラリ</param>
         /// <param name="p_数えられない泡">単純な泡のうち、広いもつれとして扱うものの枝 (正規向き)</param>
+        /// <param name="p_枝の長さの倍率">扱うバブルの枝の長さの上限 (k の倍数)</param>
         /// <returns>泡の記録 (通したものを足す)</returns>
-        public static List<変異の泡> Get_残りを通した変異(ref List<string> p_unitig群, int p_k長, OriginalDepthMeter p_深さ計, List<変異の泡> p_変異群, IReadOnlyList<(string A_順リード, string A_逆リード)> p_ライブラリ群, HashSet<string> p_数えられない泡)
+        public static List<変異の泡> Get_残りを通した変異(ref List<string> p_unitig群, int p_k長, OriginalDepthMeter p_深さ計, List<変異の泡> p_変異群, IReadOnlyList<(string A_順リード, string A_逆リード)> p_ライブラリ群, HashSet<string> p_数えられない泡, int p_枝の長さの倍率 = BubblePopper.C_その他の泡の長さの倍率)
         {
             for (var l_回 = 0; l_回 < C_残りを通す回数; l_回++)
             {
                 var l_前の数 = p_unitig群.Count;
                 p_変異群 = Get_広いもつれを通した変異(ref p_unitig群, p_k長, p_深さ計, p_変異群, p_ライブラリ群, p_数えられない泡);
-                p_変異群 = Get_残った泡を通した変異(ref p_unitig群, p_k長, p_深さ計, p_変異群, p_ライブラリ群);
+                p_変異群 = Get_残った泡を通した変異(ref p_unitig群, p_k長, p_深さ計, p_変異群, p_ライブラリ群, p_枝の長さの倍率);
                 if (p_unitig群.Count == l_前の数)
                 {
                     break;
@@ -409,15 +410,16 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <param name="p_深さ計">深さを測るもの</param>
         /// <param name="p_変異群">泡の記録</param>
         /// <param name="p_ライブラリ群">間引く前のリードのライブラリ</param>
+        /// <param name="p_枝の長さの倍率">扱うバブルの枝の長さの上限 (k の倍数)</param>
         /// <returns>泡の記録 (通したものを足す)</returns>
-        public static List<変異の泡> Get_残った泡を通した変異(ref List<string> p_unitig群, int p_k長, OriginalDepthMeter p_深さ計, List<変異の泡> p_変異群, IReadOnlyList<(string A_順リード, string A_逆リード)> p_ライブラリ群)
+        public static List<変異の泡> Get_残った泡を通した変異(ref List<string> p_unitig群, int p_k長, OriginalDepthMeter p_深さ計, List<変異の泡> p_変異群, IReadOnlyList<(string A_順リード, string A_逆リード)> p_ライブラリ群, int p_枝の長さの倍率 = BubblePopper.C_その他の泡の長さの倍率)
         {
             if (p_ライブラリ群.Count == 0 || p_k長 < C_窓の長さ)
             {
                 return p_変異群;
             }
 
-            var l_泡群 = Get_泡群(Get_記録のない泡(p_unitig群, p_k長, p_深さ計, p_変異群), TipClipper.Get_始まりの表(p_unitig群, p_k長), p_k長);
+            var l_泡群 = Get_泡群(Get_記録のない泡(p_unitig群, p_k長, p_深さ計, p_変異群, p_枝の長さの倍率), TipClipper.Get_始まりの表(p_unitig群, p_k長), p_k長);
             if (l_泡群.Count == 0)
             {
                 return p_変異群;
@@ -792,11 +794,12 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <param name="p_k長">k 長</param>
         /// <param name="p_深さ計">深さを測るもの</param>
         /// <param name="p_変異群">本物の違いとみた泡 (これは除く)</param>
+        /// <param name="p_枝の長さの倍率">枝の長さの上限 (k の倍数)</param>
         /// <returns>記録のないバブル</returns>
-        private static List<変異の泡> Get_記録のない泡(List<string> p_unitig群, int p_k長, OriginalDepthMeter p_深さ計, List<変異の泡> p_変異群)
+        private static List<変異の泡> Get_記録のない泡(List<string> p_unitig群, int p_k長, OriginalDepthMeter p_深さ計, List<変異の泡> p_変異群, int p_枝の長さの倍率)
         {
             HashSet<string> l_変異の枝 = new(p_変異群.SelectMany(static x => new[] { UnitigBuilder.Get_正規向き(x.A_多数側の道), UnitigBuilder.Get_正規向き(x.A_少数側の道), }), StringComparer.Ordinal);
-            var l_候補 = BubblePopper.Get_泡の候補(p_unitig群, p_k長)
+            var l_候補 = BubblePopper.Get_泡の候補(p_unitig群, p_k長, p_枝の長さの倍率)
                 .Where(x => !l_変異の枝.Contains(UnitigBuilder.Get_正規向き(x.A_道1)) && !l_変異の枝.Contains(UnitigBuilder.Get_正規向き(x.A_道2)))
                 .ToList();
             if (l_候補.Count == 0)

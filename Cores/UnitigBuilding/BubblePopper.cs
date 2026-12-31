@@ -12,7 +12,7 @@ namespace Tsugiki.Cores.UnitigBuilding
     /// 1 塩基の置換の読み誤りも、深い所では数回ずつ出て泡を作る。泡が残ると、本道が泡の両端で切れる。
     /// 泡の形は、入口が入 1・出 2、出口が入 2・出 1 で、2 本の道がどちらも 1 本の unitig のもの。
     /// 違いの種類は、ホモポリマー (C_ホモポリマーの最短 塩基以上) の長さの 1 塩基のずれ、1 塩基の置換 (どちらも道が 2k+1 塩基以下)、
-    /// それ以外 (道が C_その他の泡の長さの倍率 k 塩基以下) に分ける。
+    /// それ以外 (道が C_その他の泡の長さの倍率 k 塩基以下。少数側を残して通すときは C_通す泡の長さの倍率 k 塩基以下) に分ける。
     /// 深さは間引く前の元のリードで測る (呼び出し側が渡す)。
     /// 本物の違いとみるのは、浅い側が両鎖に同じくらいの割合で出て (片鎖に偏らない)、深さが C_変異の最小深さ 以上、
     /// 割合 (浅い / (深い + 浅い)) が C_変異の最小割合 以上のもの (6 から 9 塩基のホモポリマーの長さ違いは C_短いホモポリマーの変異の最小割合 以上)。
@@ -81,7 +81,27 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <summary>
         /// 置換でもホモポリマーの長さ違いでもない泡の、道の長さの上限 (k の倍数。株の違いが k 以内の間隔で続くと、道が長くなる)
         /// </summary>
+        /// <remarks>浅い側を消す所はこの長さまでを扱う (長い配列を消さないため)</remarks>
         public const int C_その他の泡の長さの倍率 = 10;
+
+        /// <summary>
+        /// 少数側を別の配列に残して通す泡の、道の長さの上限 (k の倍数)
+        /// </summary>
+        /// <remarks>株の違いが 3% を超えると、違いが k 以内の間隔で長く続き、道が数千塩基になる (T5 に近いファージ 2 種の混合で 5,900 塩基)。どちらの道も残すので、消す所より長く扱ってよい。
+        /// ただし長い反復の 2 つのコピーの違いも同じ形になる (pandobh の 1.2 kb の反復で、正しく繋がる所を株の違いとして通した) ので、
+        /// 外側が別々の場所へ分かれているものは、リード対で反復を解いた後まで待つ (Get_通す泡の候補)</remarks>
+        public const int C_通す泡の長さの倍率 = 100;
+
+        /// <summary>
+        /// 道の長い泡 (C_その他の泡の長さの倍率 k 塩基を超えるもの) で、長い道が短い道の何倍までなら扱うか
+        /// </summary>
+        /// <remarks>株の違いで続く違いなら、2 本の道の長さは近い。大きく違うものは、挿入や、構造の違う形が混ざったもので、短い道を通すと本体から長い配列が抜ける (P1 で 179 塩基と 4,849 塩基)</remarks>
+        public const int C_長い泡の長さの比の上限 = 4;
+
+        /// <summary>
+        /// 泡の外側の道が合流するかを見るとき、1 本の道からたどる配列の数の上限
+        /// </summary>
+        private const int C_合流を探す配列の上限 = 200;
 
         /// <summary>
         /// 鎖の偏りを比で見るとき、浅い側の鎖が見込みのこの倍未満なら片鎖とみる
@@ -103,10 +123,11 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// </summary>
         /// <param name="p_unitig群">unitig 群</param>
         /// <param name="p_索引">信頼できる k-mer 集合</param>
+        /// <param name="p_長さの倍率">道の長さの上限 (k の倍数)</param>
         /// <returns>泡の 2 本の道と違いの種類</returns>
-        public static List<(string A_道1, string A_道2, 泡の種類 A_種類)> Get_泡の候補(IReadOnlyList<string> p_unitig群, TrustedKmerIndex p_索引)
+        public static List<(string A_道1, string A_道2, 泡の種類 A_種類)> Get_泡の候補(IReadOnlyList<string> p_unitig群, TrustedKmerIndex p_索引, int p_長さの倍率 = C_その他の泡の長さの倍率)
         {
-            return Get_泡の候補(p_unitig群, p_索引.A_k長);
+            return Get_泡の候補(p_unitig群, p_索引.A_k長, p_長さの倍率);
         }
 
         /// <summary>
@@ -114,22 +135,23 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// </summary>
         /// <param name="p_unitig群">unitig 群</param>
         /// <param name="p_k長">k 長</param>
+        /// <param name="p_長さの倍率">道の長さの上限 (k の倍数)</param>
         /// <returns>泡の 2 本の道と違いの種類</returns>
-        public static List<(string A_道1, string A_道2, 泡の種類 A_種類)> Get_泡の候補(IReadOnlyList<string> p_unitig群, int p_k長)
+        public static List<(string A_道1, string A_道2, 泡の種類 A_種類)> Get_泡の候補(IReadOnlyList<string> p_unitig群, int p_k長, int p_長さの倍率 = C_その他の泡の長さの倍率)
         {
             var l_k長 = p_k長;
             var l_始まり = TipClipper.Get_始まりの表(p_unitig群, l_k長);
             Dictionary<string, (string A_道1, string A_道2, 泡の種類 A_種類)> l_泡群 = new(StringComparer.Ordinal);
             foreach (var l_unitig in p_unitig群)
             {
-                if (l_unitig.Length > C_その他の泡の長さの倍率 * l_k長)
+                if (l_unitig.Length > p_長さの倍率 * l_k長)
                 {
                     continue;
                 }
 
                 foreach (var l_道1 in new[] { l_unitig, Util.V_逆相補(l_unitig), })
                 {
-                    if (Get_泡(l_始まり, l_道1, l_k長) is { } l_泡)
+                    if (Get_泡(l_始まり, l_道1, l_k長, p_長さの倍率 * l_k長) is { } l_泡)
                     {
                         // 同じ泡は両方の道から、両方の向きで見つかるので、2 本の正規向きの組で 1 つにまとめる
                         var l_鍵 = string.Join('|', new[] { UnitigBuilder.Get_正規向き(l_泡.A_道1), UnitigBuilder.Get_正規向き(l_泡.A_道2), }.Order(StringComparer.Ordinal));
@@ -140,6 +162,91 @@ namespace Tsugiki.Cores.UnitigBuilding
             }
 
             return [.. l_泡群.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Value)];
+        }
+
+        /// <summary>
+        /// 少数側を残して通す泡の候補を集める (道の長いものは、反復のコピーの違いらしくないものだけ)
+        /// </summary>
+        /// <remarks>
+        /// 株の違いなら、泡の外側の分かれ道も (絡んでいても) 先で 1 本に合流する。反復のコピーの違いなら、反復の外側で別々の場所へ分かれたままになる。
+        /// そこで道の長い泡からは、続けて並ぶ泡を両側へたどり、泡でない分かれ道に着いたら、その先の道どうしが合流するかを見て、しなければ候補から外す。
+        /// </remarks>
+        /// <param name="p_unitig群">unitig 群</param>
+        /// <param name="p_k長">k 長</param>
+        /// <returns>泡の 2 本の道と違いの種類</returns>
+        public static List<(string A_道1, string A_道2, 泡の種類 A_種類)> Get_通す泡の候補(IReadOnlyList<string> p_unitig群, int p_k長)
+        {
+            var l_候補 = Get_泡の候補(p_unitig群, p_k長, C_通す泡の長さの倍率);
+            var l_始まり = TipClipper.Get_始まりの表(p_unitig群, p_k長);
+            Dictionary<string, string> l_相手 = new(StringComparer.Ordinal);
+            foreach (var (l_道1, l_道2, _) in l_候補)
+            {
+                l_相手[UnitigBuilder.Get_正規向き(l_道1)] = UnitigBuilder.Get_正規向き(l_道2);
+                l_相手[UnitigBuilder.Get_正規向き(l_道2)] = UnitigBuilder.Get_正規向き(l_道1);
+            }
+
+            return [.. l_候補.Where(x => Math.Max(x.A_道1.Length, x.A_道2.Length) <= C_その他の泡の長さの倍率 * p_k長 || (Is先が分かれない(x.A_道1) && Is先が分かれない(Util.V_逆相補(x.A_道1))))];
+
+            bool Is先が分かれない(string p_道)
+            {
+                HashSet<string> l_見た = new(StringComparer.Ordinal);
+                var l_道 = p_道;
+                while (l_見た.Add(UnitigBuilder.Get_正規向き(l_道)) && TipClipper.Get_続き(l_始まり, l_道, p_k長) is { Count: 1 } l_出口)
+                {
+                    var l_次 = TipClipper.Get_続き(l_始まり, l_出口[0], p_k長);
+                    if (l_次.Count < 2)
+                    {
+                        return true;
+                    }
+
+                    if (l_次.Count > 2 || !string.Equals(l_相手.GetValueOrDefault(UnitigBuilder.Get_正規向き(l_次[0])), UnitigBuilder.Get_正規向き(l_次[1]), StringComparison.Ordinal))
+                    {
+                        return Is合流する(l_次);
+                    }
+
+                    l_道 = l_次[0];
+                }
+
+                return true;
+            }
+
+            // 道がどれも同じ配列を通るか。通らなければ、途切れる道を除いて見直す。途切れた道は、株の道のリードが足りない所かもしれず、別の場所へ続く証拠にならない。
+            // どれも途切れるなら分からないので、合流しないとみる
+            bool Is合流する(List<string> p_道群)
+            {
+                var l_先 = p_道群.Select(Get_届く配列).ToList();
+                return Has共通(l_先) || Has共通([.. l_先.Where(static x => !x.A_Is途切れる)]);
+            }
+
+            static bool Has共通(List<(HashSet<string> A_届く, bool A_Is途切れる)> p_先)
+            {
+                return p_先.Count > 0 && p_先[0].A_届く.Any(x => p_先.All(y => y.A_届く.Contains(x)));
+            }
+
+            // 道から先へ、扱う泡の長さの上限までに始まる配列 (向きつき)
+            (HashSet<string> A_届く, bool A_Is途切れる) Get_届く配列(string p_道)
+            {
+                HashSet<string> l_届く = new(StringComparer.Ordinal) { p_道, };
+                PriorityQueue<string, int> l_待ち = new();
+                l_待ち.Enqueue(p_道, 0);
+                var l_先の長さ = 0;
+                while (l_届く.Count < C_合流を探す配列の上限 && l_待ち.TryDequeue(out var l_今, out var l_距離))
+                {
+                    var l_次の距離 = l_距離 + l_今.Length - (p_k長 - 1);
+                    l_先の長さ = Math.Max(l_先の長さ, l_次の距離);
+                    if (l_次の距離 > C_通す泡の長さの倍率 * p_k長)
+                    {
+                        continue;
+                    }
+
+                    foreach (var l_続き in TipClipper.Get_続き(l_始まり, l_今, p_k長).Where(l_届く.Add))
+                    {
+                        l_待ち.Enqueue(l_続き, l_次の距離);
+                    }
+                }
+
+                return (l_届く, l_待ち.Count == 0 && l_先の長さ <= C_通す泡の長さの倍率 * p_k長);
+            }
         }
 
         /// <summary>
@@ -383,8 +490,9 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// <param name="p_始まり">始まりの表</param>
         /// <param name="p_道1">入口から出る向きの道</param>
         /// <param name="p_k長">k 長</param>
+        /// <param name="p_長さの上限">道の長さの上限 (塩基)</param>
         /// <returns>泡の 2 本の道と違いの種類、なければ null</returns>
-        private static (string A_道1, string A_道2, 泡の種類 A_種類)? Get_泡(Dictionary<string, List<string>> p_始まり, string p_道1, int p_k長)
+        private static (string A_道1, string A_道2, 泡の種類 A_種類)? Get_泡(Dictionary<string, List<string>> p_始まり, string p_道1, int p_k長, int p_長さの上限)
         {
             var l_入口 = p_道1[..(p_k長 - 1)];
             var l_出口 = p_道1[^(p_k長 - 1)..];
@@ -401,7 +509,13 @@ namespace Tsugiki.Cores.UnitigBuilding
             }
 
             var l_道2 = string.Equals(l_出る道[0], p_道1, StringComparison.Ordinal) ? l_出る道[1] : l_出る道[0];
-            if (l_道2.Length > C_その他の泡の長さの倍率 * p_k長 || string.Equals(l_道2, Util.V_逆相補(p_道1), StringComparison.Ordinal) || !l_道2.EndsWith(l_出口, StringComparison.Ordinal))
+            if (l_道2.Length > p_長さの上限 || string.Equals(l_道2, Util.V_逆相補(p_道1), StringComparison.Ordinal) || !l_道2.EndsWith(l_出口, StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            var (l_短い長さ, l_長い長さ) = (Math.Min(p_道1.Length, l_道2.Length), Math.Max(p_道1.Length, l_道2.Length));
+            if (l_長い長さ > C_その他の泡の長さの倍率 * p_k長 && l_長い長さ > C_長い泡の長さの比の上限 * l_短い長さ)
             {
                 return null;
             }

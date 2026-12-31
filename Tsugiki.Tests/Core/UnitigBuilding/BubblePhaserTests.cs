@@ -175,6 +175,89 @@ namespace Tsugiki.Tests.Core.UnitigBuilding
         }
 
         /// <summary>
+        /// 枝が 10k 塩基を超える泡も、少数側を別の配列に残して通す。100k 塩基を超える泡は切ったまま残す
+        /// </summary>
+        /// <param name="p_違いの数">k より短い間隔で続く違いの数</param>
+        /// <param name="p_Is通す">通すか</param>
+        [Theory]
+        [InlineData(20, true)]
+        [InlineData(100, true)]
+        [InlineData(125, false)]
+        public void 枝のとても長い泡は上限まで通す(int p_違いの数, bool p_Is通す)
+        {
+            var l_ゲノム = Get_乱数配列(400 + (p_違いの数 * (C_k長 - 5)), 65);
+            var l_株B = Enumerable.Range(0, p_違いの数).Aggregate(l_ゲノム, static (x, i) => Get_置換(x, 200 + (i * (C_k長 - 5))));
+            var l_パス = this.Get_リードのファイル((l_ゲノム, 6), (l_株B, 4));
+            using var l_索引 = this.Get_索引((l_ゲノム, 12), (l_株B, 8));
+            var l_深さ計 = new OriginalDepthMeter(l_索引, [l_パス]);
+            var l_結果 = TipClipper.Get_先端を刈ったunitig群(l_索引, l_深さ計, p_Is多数側を通す: true, out _, out var l_変異群, out _, [(l_パス, string.Empty)]);
+            l_変異群 = BubblePhaser.Get_残った泡を通した変異(ref l_結果, C_k長, l_深さ計, l_変異群, [(l_パス, string.Empty)], BubblePopper.C_通す泡の長さの倍率);
+            Assert.Equal(p_Is通す, l_結果.Count == 1);
+            if (p_Is通す)
+            {
+                Assert.Equal(UnitigBuilder.Get_正規向き(l_ゲノム), UnitigBuilder.Get_正規向き(l_結果[0]));
+                var l_少数側 = Assert.Single(l_変異群).A_少数側の道;
+                Assert.True(l_少数側.Length > BubblePopper.C_その他の泡の長さの倍率 * C_k長);
+                Assert.True(l_株B.Contains(l_少数側, StringComparison.Ordinal) || Util.V_逆相補(l_株B).Contains(l_少数側, StringComparison.Ordinal));
+            }
+        }
+
+        /// <summary>
+        /// 道の長い泡は、外側がまた泡になるか分かれないときだけ候補にする (反復のコピーの違いは、外側で別々の場所へ分かれる)
+        /// </summary>
+        [Fact]
+        public void 反復のコピーの違いらしい長い泡は候補にしない()
+        {
+            var (l_入口, l_道1, l_道2, l_出口) = (Get_乱数配列(200, 81), Get_乱数配列(500, 82), Get_乱数配列(500, 83), Get_乱数配列(200, 84));
+            var (l_道A, l_道B) = (l_入口[^(C_k長 - 1)..] + l_道1 + l_出口[..(C_k長 - 1)], l_入口[^(C_k長 - 1)..] + l_道2 + l_出口[..(C_k長 - 1)]);
+            List<string> l_株の違い = [l_入口, l_道A, l_道B, l_出口,];
+            _ = Assert.Single(BubblePopper.Get_通す泡の候補(l_株の違い, C_k長));
+
+            // 2 本の道の長さが大きく違う
+            Assert.Empty(BubblePopper.Get_通す泡の候補([l_入口, l_道A, l_入口[^(C_k長 - 1)..] + l_道2[..50] + l_出口[..(C_k長 - 1)], l_出口,], C_k長));
+
+            // 入口の前が 2 つの別の場所に分かれる
+            List<string> l_反復 = [.. l_株の違い, Get_乱数配列(4_000, 85) + l_入口[..(C_k長 - 1)], Get_乱数配列(4_000, 86) + l_入口[..(C_k長 - 1)],];
+            Assert.Empty(BubblePopper.Get_通す泡の候補(l_反復, C_k長));
+            _ = Assert.Single(BubblePopper.Get_泡の候補(l_反復, C_k長, BubblePopper.C_通す泡の長さの倍率));
+
+            // 入口の前の分かれ道が、また泡になって 1 本に戻る
+            var l_前 = Get_乱数配列(200, 87);
+            List<string> l_続く泡 = [.. l_株の違い, l_前, .. new[] { 88, 89, }.Select(x => l_前[^(C_k長 - 1)..] + Get_乱数配列(400, x) + l_入口[..(C_k長 - 1)]),];
+            Assert.Equal(2, BubblePopper.Get_通す泡の候補(l_続く泡, C_k長).Count);
+
+            // 入口の前の分かれ道が、泡ではない 3 本の道でも、先で 1 本に戻る
+            List<string> l_絡み = [.. l_続く泡, l_前[^(C_k長 - 1)..] + Get_乱数配列(400, 90) + l_入口[..(C_k長 - 1)],];
+            _ = Assert.Single(BubblePopper.Get_通す泡の候補(l_絡み, C_k長));
+
+            // 片方の道だけが途切れるなら、別の場所へ続くとはみない。どちらも途切れるなら分からないので候補にしない
+            List<string> l_途切れ = [.. l_株の違い, Get_乱数配列(4_000, 85) + l_入口[..(C_k長 - 1)], Get_乱数配列(600, 91) + l_入口[..(C_k長 - 1)],];
+            _ = Assert.Single(BubblePopper.Get_通す泡の候補(l_途切れ, C_k長));
+            List<string> l_どちらも途切れ = [.. l_株の違い, Get_乱数配列(700, 92) + l_入口[..(C_k長 - 1)], Get_乱数配列(600, 91) + l_入口[..(C_k長 - 1)],];
+            Assert.Empty(BubblePopper.Get_通す泡の候補(l_どちらも途切れ, C_k長));
+        }
+
+        /// <summary>
+        /// 本物の違いか決められない浅い枝でも、10k 塩基を超えるものは消さない
+        /// </summary>
+        /// <param name="p_違いの数">k より短い間隔で続く違いの数</param>
+        /// <param name="p_Is残る">浅い枝が残るか</param>
+        [Theory]
+        [InlineData(6, false)]
+        [InlineData(20, true)]
+        public void 長い枝は浅くても消さない(int p_違いの数, bool p_Is残る)
+        {
+            var l_ゲノム = Get_乱数配列(400 + (p_違いの数 * (C_k長 - 5)), 66);
+            var l_株B = Enumerable.Range(0, p_違いの数).Aggregate(l_ゲノム, static (x, i) => Get_置換(x, 200 + (i * (C_k長 - 5))));
+            // 株 B のリードは 1 本ずつで、すべて順向き (片鎖)。深さは株 A の 1 割より浅い
+            var l_パス = this.Get_リードのファイル((l_ゲノム, 14), (l_株B, 1));
+            using var l_索引 = this.Get_索引((l_ゲノム, 28), (l_株B, 2));
+            var l_結果 = TipClipper.Get_先端を刈ったunitig群(l_索引, new OriginalDepthMeter(l_索引, [l_パス]), p_Is多数側を通す: true, out _, out _, out _, [(l_パス, string.Empty)]);
+            var l_株Bの一部 = l_株B.Substring(215, 60);
+            Assert.Equal(p_Is残る, l_結果.Any(x => x.Contains(l_株Bの一部, StringComparison.Ordinal) || Util.V_逆相補(x).Contains(l_株Bの一部, StringComparison.Ordinal)));
+        }
+
+        /// <summary>
         /// リードを渡さなければ、今までどおり少数側の多い泡は切ったまま残す
         /// </summary>
         [Fact]
