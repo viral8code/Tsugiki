@@ -218,14 +218,63 @@ namespace Tsugiki.Tests.Core.UnitigBuilding
         }
 
         /// <summary>
-        /// 同じ配列の両端は繋がない (環にしない)
+        /// 1,000 塩基に届かない配列の両端は繋がない (環にしない)
         /// </summary>
         [Fact]
-        public void Get_繋いだunitig群_同じ配列の両端は繋がない()
+        public void Get_繋いだunitig群_短い配列の両端は繋がない()
         {
             var l_配列 = Get_乱数配列(400, 51);
             var l_別の配列 = Get_乱数配列(400, 52);
             _ = Get_結果([l_配列, l_別の配列], Get_リード群(l_配列[200..] + Get_乱数配列(10, 53) + l_配列[..200], 10), out var l_繋いだ所);
+            Assert.Empty(l_繋いだ所);
+        }
+
+        /// <summary>
+        /// 1,000 塩基以上の配列の両端を含むリードがそろえば、1 周と、頭と同じ k-1 塩基の環に閉じる (リードと配列の向き、ほかの配列の有無によらない)
+        /// </summary>
+        /// <param name="p_間の長さ">端の間の塩基数 (負なら両端の重なり)</param>
+        /// <param name="p_Is逆のリード">リードを逆向きにするか</param>
+        /// <param name="p_Is逆の配列">配列を逆向きにするか</param>
+        /// <param name="p_Isほかの配列">ほかの長い配列もあるか</param>
+        [Theory]
+        [InlineData(12, false, false, false)]
+        [InlineData(12, true, false, true)]
+        [InlineData(12, false, true, true)]
+        [InlineData(0, false, false, false)]
+        [InlineData(-10, false, false, false)]
+        [InlineData(-10, true, true, true)]
+        public void Get_繋いだunitig群_長い配列の両端は環に閉じる(int p_間の長さ, bool p_Is逆のリード, bool p_Is逆の配列, bool p_Isほかの配列)
+        {
+            // 1 周 1,212 塩基の環を、間の分だけ欠けた (か、重なった) 線状の配列にする
+            var l_一周 = Get_乱数配列(1_212, 54);
+            var l_二周 = l_一周 + l_一周;
+            var l_配列 = l_二周[..(l_一周.Length - p_間の長さ)];
+            var l_リード群 = Get_リード群(l_二周[..(l_一周.Length + C_リード長)], 3).Select(x => p_Is逆のリード ? Util.V_逆相補(x) : x);
+            List<string> l_unitig群 = [p_Is逆の配列 ? Util.V_逆相補(l_配列) : l_配列];
+            if (p_Isほかの配列)
+            {
+                l_unitig群.Add(Get_乱数配列(400, 55));
+            }
+
+            var l_結果 = Get_結果(l_unitig群, l_リード群, out var l_繋いだ所);
+
+            _ = Assert.Single(l_繋いだ所);
+            Assert.Equal(l_unitig群.Count, l_結果.Count);
+            var l_環 = Assert.Single(l_結果, static x => CircularGenomeResolver.Is環に閉じる(x, C_k長));
+            Assert.Equal(l_一周.Length + C_k長 - 1, l_環.Length);
+            Assert.Equal(UnitigBuilder.Get_正規回転(l_一周 + l_一周[..(C_k長 - 1)], C_k長), UnitigBuilder.Get_正規回転(l_環, C_k長));
+        }
+
+        /// <summary>
+        /// 長い配列でも、別の配列へ続くリードの方が多ければ環に閉じない
+        /// </summary>
+        [Fact]
+        public void Get_繋いだunitig群_着かないリードが多い両端は閉じない()
+        {
+            var l_配列 = Get_乱数配列(1_200, 56);
+            var l_結ぶリード群 = Get_リード群(l_配列[900..] + Get_乱数配列(12, 57) + l_配列[..300], 2);
+            var l_ほかへ続くリード群 = Get_リード群(l_配列[900..] + Get_乱数配列(300, 58), 5);
+            Assert.Equal([UnitigBuilder.Get_正規向き(l_配列)], Get_結果([UnitigBuilder.Get_正規向き(l_配列)], l_結ぶリード群.Concat(l_ほかへ続くリード群), out var l_繋いだ所));
             Assert.Empty(l_繋いだ所);
         }
 

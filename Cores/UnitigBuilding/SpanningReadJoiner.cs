@@ -18,6 +18,7 @@ namespace Tsugiki.Cores.UnitigBuilding
     /// ただし短い繰り返しの回数の違いは、PCR や読み誤りで揺れるので、最も多い長さで繋ぐ。
     /// 同じ塩基の長い連続の後などで読みが崩れたリードは、向こう側の錨を読めないだけなので、着かないリードに数えない。
     /// 崩れていないリードが、繋いだ配列にない同じ配列へ続くなら (リードより長い縦の繰り返しなど)、本物の別の道とみて繋がない。
+    /// 相手が同じ配列の反対の端なら、同じ決まりで環に閉じる (2 本の環が共通の区間を持つゲノムなどで、継ぎ目だけが切れる)。
     /// k-mer のグラフには戻せない (反復の k-mer が 2 回通る) ので、組み上げた配列の上で繋ぐ。
     /// </remarks>
     internal static class SpanningReadJoiner
@@ -38,6 +39,11 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// 繋ぐ unitig の長さの下限 (k 長の倍数)
         /// </summary>
         public const int C_長さの倍数 = 3;
+
+        /// <summary>
+        /// 両端を結んで環に閉じる配列の長さの下限 (短い配列では、宿主の縦の繰り返しの 1 単位が環に見える)
+        /// </summary>
+        public const int C_環に閉じる最短 = 1_000;
 
         /// <summary>
         /// 繋ぐのに要る、両方の錨を含むリードの数の下限
@@ -220,7 +226,7 @@ namespace Tsugiki.Cores.UnitigBuilding
         {
             p_繋いだ所 = [];
             var l_長い群 = p_unitig群.Where(x => x.Length >= C_長さの倍数 * p_k長 && !CircularGenomeResolver.Is環に閉じる(x, p_k長)).ToList();
-            if (l_長い群.Count < 2)
+            if (l_長い群.Count == 0 || (l_長い群.Count == 1 && l_長い群[0].Length < C_環に閉じる最短))
             {
                 return [.. p_unitig群];
             }
@@ -231,7 +237,7 @@ namespace Tsugiki.Cores.UnitigBuilding
             var l_絞る表 = Get_絞る表(l_錨);
             var (l_組群, l_着かない) = Get_端の組(l_端群.Count, l_錨, l_絞る表, p_リード群);
             var l_候補群 = Get_候補群(l_組群);
-            var l_必要な長さ = Get_崩れを見る端(l_候補群, l_着かない);
+            var l_必要な長さ = Get_崩れを見る端(l_候補群, l_着かない, l_端群);
             var l_確かな数 = l_必要な長さ.Count == 0 ? [] : Get_確かな着かない数(l_必要な長さ, l_錨, l_絞る表, p_品質つきリード群());
             var l_繋ぎ = Get_繋ぎ(l_候補群, l_着かない, l_確かな数, l_端群);
             if (l_繋ぎ.Count == 0)
@@ -247,9 +253,15 @@ namespace Tsugiki.Cores.UnitigBuilding
                 p_繋いだ所.Add(l_間);
             }
 
-            // 頭に繋ぎのない所から、繋ぎを辿って 1 本にする (輪になる繋ぎは Get_繋ぎ で除いてある)
             List<string> l_結果 = [];
             HashSet<int> l_使った = [];
+            foreach (var (l_端1, l_端2, l_距離1, l_距離2, l_間) in l_繋ぎ.Where(static x => x.A_端2 == (x.A_端1 ^ 1)))
+            {
+                l_結果.Add(UnitigBuilder.Get_正規向き(Get_環に閉じた配列(l_端群[l_端1], l_距離1, l_距離2, l_間, p_k長)));
+                _ = l_使った.Add(l_端1 >> 1);
+            }
+
+            // 頭に繋ぎのない所から、繋ぎを辿って 1 本にする (何本かを繋いで輪になる繋ぎは Get_繋ぎ で除いてある)
             for (var l_始め = 0; l_始め < l_端群.Count; l_始め++)
             {
                 if (!l_相手.ContainsKey(l_始め) || l_相手.ContainsKey(l_始め ^ 1) || l_使った.Contains(l_始め >> 1))
@@ -306,6 +318,35 @@ namespace Tsugiki.Cores.UnitigBuilding
         #endregion
 
         #region 内部メソッド
+
+        /// <summary>
+        /// 2 つの端が同じ配列の両端で、環に閉じてよい長さがあるか
+        /// </summary>
+        /// <param name="p_端1">端の番号</param>
+        /// <param name="p_端2">端の番号</param>
+        /// <param name="p_端群">端が末尾になる向きの unitig</param>
+        /// <returns>環に閉じてよければ真</returns>
+        private static bool Is両端を結べる(int p_端1, int p_端2, List<string> p_端群)
+        {
+            return p_端1 == (p_端2 ^ 1) && p_端群[p_端1].Length >= C_環に閉じる最短;
+        }
+
+        /// <summary>
+        /// 両端を結んだ環を、1 周と、頭と同じ k-1 塩基で書く (グラフから取れる環と同じ形)
+        /// </summary>
+        /// <remarks>継ぎ目の近くは道が分かれているので、書き始めは元の配列の真ん中に置く (形を決めるとき、書き始めの分岐を調べる)</remarks>
+        /// <param name="p_配列">端が末尾になる向きの配列</param>
+        /// <param name="p_末尾の距離">末尾の側の錨の終わりから、末尾までの塩基数</param>
+        /// <param name="p_頭の距離">頭の側の錨から、頭までの塩基数</param>
+        /// <param name="p_間">末尾の側の錨から頭の側の錨までの配列</param>
+        /// <param name="p_k長">k 長</param>
+        /// <returns>環に閉じた配列</returns>
+        private static string Get_環に閉じた配列(string p_配列, int p_末尾の距離, int p_頭の距離, string p_間, int p_k長)
+        {
+            var l_真ん中 = p_配列.Length / 2;
+            var l_一周 = p_配列[l_真ん中..(p_配列.Length - p_末尾の距離 - C_錨の長さ)] + p_間 + p_配列[(p_頭の距離 + C_錨の長さ)..l_真ん中];
+            return l_一周 + l_一周[..(p_k長 - 1)];
+        }
 
         /// <summary>
         /// 端の近くの、すべての unitig の中で 1 回しか出ない配列を錨にする
@@ -672,11 +713,12 @@ namespace Tsugiki.Cores.UnitigBuilding
         /// </summary>
         /// <param name="p_候補群">候補</param>
         /// <param name="p_着かない">端ごとの、別の端に着かなかったリードの、端を越えた長さごとの数</param>
+        /// <param name="p_端群">端が末尾になる向きの unitig</param>
         /// <returns>端の番号と、相手の錨の終わりまで届くのに要る長さ</returns>
-        private static Dictionary<int, int> Get_崩れを見る端(List<候補> p_候補群, Dictionary<int, int>[] p_着かない)
+        private static Dictionary<int, int> Get_崩れを見る端(List<候補> p_候補群, Dictionary<int, int>[] p_着かない, List<string> p_端群)
         {
             Dictionary<int, int> l_結果 = [];
-            foreach (var l_候補 in p_候補群.Where(static x => x.A_見送る理由 is null && x.A_端1 >> 1 != x.A_端2 >> 1))
+            foreach (var l_候補 in p_候補群.Where(x => x.A_見送る理由 is null && (x.A_端1 >> 1 != x.A_端2 >> 1 || Is両端を結べる(x.A_端1, x.A_端2, p_端群))))
             {
                 foreach (var l_端 in new[] { l_候補.A_端1, l_候補.A_端2, })
                 {
@@ -717,10 +759,11 @@ namespace Tsugiki.Cores.UnitigBuilding
             {
                 var l_候補 = p_確かな数.ContainsKey(l_元の候補.A_端1) || p_確かな数.ContainsKey(l_元の候補.A_端2) ? Get_長さを決め直した候補(l_元の候補) : l_元の候補;
 
-                // 同じ unitig の両端や、もう繋がったものどうしを繋ぐと輪になるので繋がない
+                // もう繋がったものどうしを繋ぐと輪になるので繋がない。同じ unitig の両端は、長ければ環に閉じる
                 var (l_端1, l_端2, l_数) = (l_候補.A_端1, l_候補.A_端2, l_候補.A_組.A_数);
                 var (l_根1, l_根2) = (Get_根(l_端1 >> 1), Get_根(l_端2 >> 1));
-                var l_見送る理由 = l_根1 == l_根2 ? "同じ配列の両端か輪になる"
+                var l_Is環 = Is両端を結べる(l_端1, l_端2, p_端群);
+                var l_見送る理由 = l_根1 == l_根2 && !l_Is環 ? "同じ配列の両端か輪になる"
                     : l_候補.A_見送る理由 ?? (!Is着く(l_端1) || !Is着く(l_端2) ? "着かないリードが多い"
                         : Has別の道(l_端1) || Has別の道(l_端2) ? "別の配列へ続くリードがある"
                         : null);
@@ -733,6 +776,11 @@ namespace Tsugiki.Cores.UnitigBuilding
                 l_親[l_根2] = l_根1;
                 l_結果.Add((l_端1, l_端2, l_候補.A_距離1, l_候補.A_距離2, l_間));
                 Logger.V_出力(メッセージID.リードで繋いだ, l_数, l_候補.A_端の間, l_候補.A_長さの割合 * 100D);
+                if (l_Is環)
+                {
+                    Logger.V_出力_そのまま(FormattableString.Invariant($"[Info] 上の切れ目は同じ配列 ({p_端群[l_端1].Length} bp) の両端なので、環に閉じた (1 周 {p_端群[l_端1].Length + l_候補.A_端の間} bp)"));
+                }
+
                 foreach (var l_端 in new[] { l_端1, l_端2, }.Where(p_確かな数.ContainsKey))
                 {
                     Logger.V_出力_そのまま(FormattableString.Invariant($"[Debug] 着かないリード {Get_着かない数(p_着かない[l_端], l_元の候補.Get_必要な長さ(l_端))} 本のうち、続きの品質が低くない {p_確かな数[l_端].A_数} 本だけを数えて繋いだ: 端 {l_端1} と {l_端2}"));
